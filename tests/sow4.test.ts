@@ -11,7 +11,7 @@ import { loadConfig } from '../src/config.js';
 import { MemoryStore } from '../src/db.js';
 import { MemoryEventSink } from '../src/events.js';
 import { HttpGatewayClient } from '../src/gateway-client.js';
-import { createGatewayStubApp } from '../src/gateway-stub.js';
+import { createGatewayStubApp } from '../src/gateway-app.js';
 import { CommunicationAssistantService } from '../src/service.js';
 import { MockTelnyxClient } from '../src/telnyx.js';
 

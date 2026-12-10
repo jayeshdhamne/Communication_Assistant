@@ -8,7 +8,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { runWorkshopChat, type ChatMessage } from './chat.js';
 import type { AppConfig } from './config.js';
 import type { GatewayClient } from './gateway-client.js';
-import { extractOwnerGuidFromBearer } from './gateway-stub.js';
+import { extractOwnerGuidFromBearer } from './gateway-app.js';
 import { receptionistTemplateSchema, validateReceptionistTemplate } from './schemas.js';
 import { AppProblemError, assertNoSecrets } from './security.js';
 import type { CommunicationAssistantService } from './service.js';
@@ -450,9 +450,11 @@ export function createApp(deps: {
       res.status(err.problem.status).type('application/problem+json').json(err.problem);
       return;
     }
-    const message = (err as Error)?.message ?? 'Internal server error.';
+    const errObj = err as Error & { cause?: unknown };
+    const message = errObj?.message ?? 'Internal server error.';
+    const causeMsg = errObj?.cause instanceof Error ? ` (${errObj.cause.message})` : '';
     // Never leak internal credentials in error logs
-    console.error('Unhandled error:', message.replace(/\bKEY[0-9A-Za-z_-]{16,}\b/g, '<REDACTED>'));
+    console.error('Unhandled error:', `${message}${causeMsg}`.replace(/\bKEY[0-9A-Za-z_-]{16,}\b/g, '<REDACTED>'));
     res.status(500).type('application/problem+json').json({
       type: 'internal',
       title: 'An unexpected error occurred.',
