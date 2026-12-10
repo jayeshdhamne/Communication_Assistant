@@ -2,6 +2,7 @@
 // Temporary local Standard Instantiation Gateway stub matching specs/instantiation.openapi.yaml.
 // Used only until Lotus AI Works delivers the real Gateway code and bring-up script.
 
+import fs from 'node:fs';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { v7 as uuidv7 } from 'uuid';
 import { validateDynamicDraft202012 } from './schemas.js';
@@ -38,13 +39,35 @@ export function extractOwnerGuidFromBearer(authHeader: string | undefined): stri
   throw new AppProblemError('not-signed-in', 'The sign-in token does not contain a valid owner GUID.', 401);
 }
 
-export function createGatewayStubApp() {
+export function createGatewayStubApp(opts?: { persistFile?: string }) {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
   const templates = new Map<string, TemplateRecord>();
   const instances = new Map<string, InstanceRecord>();
   const idem = new Map<string, { status: number; body: unknown }>();
+
+  if (opts?.persistFile && fs.existsSync(opts.persistFile)) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(opts.persistFile, 'utf8')) as {
+        templates?: TemplateRecord[];
+        instances?: InstanceRecord[];
+      };
+      for (const t of saved.templates ?? []) templates.set(t.guid, t);
+      for (const i of saved.instances ?? []) instances.set(i.guid, i);
+    } catch {
+      // Ignore corrupt local stub cache
+    }
+  }
+
+  const flushPersist = () => {
+    if (!opts?.persistFile) return;
+    fs.writeFileSync(
+      opts.persistFile,
+      JSON.stringify({ templates: [...templates.values()], instances: [...instances.values()] }, null, 2),
+      'utf8',
+    );
+  };
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true, service: 'gateway-stub' });
@@ -119,6 +142,7 @@ export function createGatewayStubApp() {
 
       templates.set(guid, record);
       idem.set(`${ownerGuid}:register_template:${idemKey}`, { status: 201, body: record });
+      flushPersist();
       res.status(201).json(record);
     } catch (err) {
       next(err);
@@ -207,6 +231,7 @@ export function createGatewayStubApp() {
 
       instances.set(guid, record);
       idem.set(`${ownerGuid}:register_instance:${idemKey}`, { status: 201, body: record });
+      flushPersist();
       res.status(201).json(record);
     } catch (err) {
       next(err);

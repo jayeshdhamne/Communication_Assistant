@@ -844,6 +844,15 @@ export class CommunicationAssistantService {
       return { accepted: true, action: 'answered', call_guid: existingCall.call_guid };
     }
 
+    if (eventType === 'call.cost' && existingCall) {
+      const totalCostRaw = payload.total_cost ?? payload.cost_usd ?? (payload.cost as { amount?: unknown } | undefined)?.amount;
+      const costUsd = typeof totalCostRaw === 'number' ? totalCostRaw : Number(totalCostRaw ?? existingCall.cost_usd);
+      if (Number.isFinite(costUsd) && costUsd >= 0) {
+        await this.store.updateCall({ callGuid: existingCall.call_guid, costUsd });
+      }
+      return { accepted: true, action: 'ignored', call_guid: existingCall.call_guid };
+    }
+
     if (eventType === 'call.hangup' && existingCall) {
       const timer = this.activeMinuteTimers.get(callControlId);
       if (timer) {

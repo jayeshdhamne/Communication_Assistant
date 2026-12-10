@@ -178,6 +178,14 @@ export class HttpTelnyxClient implements TelnyxClient {
       throw new Error(`Telnyx phone number not found on account.`);
     }
 
+    const profiles = await this.telnyxFetch<{ data?: Array<{ id: string }> }>(
+      input.apiKey,
+      '/outbound_voice_profiles',
+      'GET',
+    );
+    const outboundProfileId = profiles.data?.[0]?.id;
+    const outboundConfig = outboundProfileId ? { outbound_voice_profile_id: outboundProfileId } : undefined;
+
     const apps = await this.telnyxFetch<{ data?: Array<{ id: string; application_name?: string }> }>(
       input.apiKey,
       '/call_control_applications',
@@ -194,6 +202,7 @@ export class HttpTelnyxClient implements TelnyxClient {
           webhook_event_url: input.webhookUrl,
           webhook_api_version: '2',
           active: true,
+          ...(outboundConfig ? { outbound: outboundConfig } : {}),
         },
       );
       appId = created.data.id;
@@ -201,6 +210,7 @@ export class HttpTelnyxClient implements TelnyxClient {
       await this.telnyxFetch(input.apiKey, `/call_control_applications/${appId}`, 'PATCH', {
         webhook_event_url: input.webhookUrl,
         active: true,
+        ...(outboundConfig ? { outbound: outboundConfig } : {}),
       });
     }
 
