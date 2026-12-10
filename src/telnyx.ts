@@ -57,6 +57,7 @@ export function buildAssistantInstructions(template: ReceptionistTemplate): stri
     '4. You may call only two tools: `book_consultation` and `transfer_call`. Never attempt any other action.',
     `5. Allowed transfer target IDs: ${template.transfer_to.join(', ') || 'none'}.`,
     `6. Calendar: provider=${template.calendar.provider}, event=${template.calendar.event}, timezone=${template.calendar.timezone}.`,
+    `7. When booking with book_consultation, pass start_time as UTC ISO-8601 (e.g. 2026-12-11T15:00:00Z). If book_consultation reports the requested time is unavailable, read the available open slots returned in its message and offer them to the caller.`,
     '',
     'Business Knowledge:',
     knowledgeLines,
@@ -95,7 +96,7 @@ export class HttpTelnyxClient implements TelnyxClient {
         type: 'webhook',
         webhook: {
           name: 'book_consultation',
-          description: 'Book the free consultation in Calnode when the caller wants to schedule a meeting.',
+          description: 'Book the free consultation in Calnode when the caller wants to schedule a meeting. If the slot is unavailable, the response includes available open slots to offer the caller.',
           url: `${input.publicBaseUrl}/v1/tools/book-consultation`,
           method: 'POST',
           headers: [

@@ -22,6 +22,7 @@ export interface AppConfig {
   litellmModel: string;
   n8nBookingWebhookUrl: string;
   n8nWebhookSecret: string;
+  calnodeUrl: string;
   receptionistToolSecret: string;
   transferTargets: Record<string, string>;
   telnyxPublicKey: string;
@@ -66,6 +67,7 @@ export function loadConfig(): AppConfig {
     litellmModel: process.env.LITELLM_MODEL ?? 'standard',
     n8nBookingWebhookUrl: process.env.N8N_BOOKING_WEBHOOK_URL ?? 'http://127.0.0.1:5678/webhook/sow4-book-consultation',
     n8nWebhookSecret: process.env.N8N_WEBHOOK_SECRET ?? '',
+    calnodeUrl: (process.env.CALNODE_URL ?? 'http://127.0.0.1:4000').replace(/\/$/, ''),
     receptionistToolSecret: process.env.RECEPTIONIST_TOOL_SECRET ?? 'dev-tool-secret',
     transferTargets: parseTransferTargets(process.env.TRANSFER_TARGETS_JSON),
     telnyxPublicKey: process.env.TELNYX_PUBLIC_KEY ?? '',

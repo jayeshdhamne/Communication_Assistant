@@ -923,6 +923,31 @@ export class CommunicationAssistantService {
     return { instanceGuid, callGuid };
   }
 
+  private async fetchNextOpenSlotsText(eventSlug: string, timezone: string): Promise<string> {
+    try {
+      const start = new Date();
+      const end = new Date(start.getTime() + 72 * 3600_000);
+      const url = `${this.config.calnodeUrl}/v1/event-types/${encodeURIComponent(eventSlug)}/slots?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+      if (!res.ok) return '';
+      const data = (await res.json()) as { slots?: Array<{ start: string }> };
+      const slots = (data.slots ?? []).slice(0, 6);
+      if (slots.length === 0) return '';
+      const fmt = new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      });
+      return slots.map((s) => `${fmt.format(new Date(s.start))} [${s.start}]`).join('; ');
+    } catch {
+      return '';
+    }
+  }
+
   async bookConsultation(params: {
     instanceGuid?: string;
     callGuid?: string;
@@ -972,13 +997,15 @@ export class CommunicationAssistantService {
             data: { call_guid: ctx.callGuid },
           }),
         );
+        const openSlots = await this.fetchNextOpenSlotsText(eventSlug, timezone);
+        const baseMsg = body.error ?? `Booking webhook failed (${res.status}).`;
         return {
           status: 'failed',
           booking_id: null,
           event: eventSlug,
           timezone,
           start_time: params.startTime,
-          message: body.error ?? `Booking webhook failed (${res.status}).`,
+          message: openSlots ? `${baseMsg} Available open slots: ${openSlots}` : baseMsg,
         };
       }
 
