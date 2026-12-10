@@ -357,14 +357,20 @@ export function createApp(deps: {
       const body = req.body as {
         instance_guid?: string;
         call_guid?: string;
+        call_control_id?: string;
         caller_name?: string;
         caller_email?: string;
         start_time?: string;
         notes?: string;
       };
+      const callControlId =
+        req.header('x-telnyx-call-control-id') ??
+        req.header('telnyx-call-control-id') ??
+        (typeof body?.call_control_id === 'string' ? body.call_control_id : undefined);
       const result = await deps.service.bookConsultation({
         instanceGuid: String(body?.instance_guid ?? req.query.instance_guid ?? ''),
         callGuid: String(body?.call_guid ?? req.query.call_guid ?? ''),
+        callControlId,
         idempotencyKey: req.header('idempotency-key') || uuidv7(),
         callerName: String(body?.caller_name ?? ''),
         callerEmail: String(body?.caller_email ?? ''),
@@ -384,11 +390,17 @@ export function createApp(deps: {
       const body = req.body as {
         instance_guid?: string;
         call_guid?: string;
+        call_control_id?: string;
         target_id?: string;
       };
+      const callControlId =
+        req.header('x-telnyx-call-control-id') ??
+        req.header('telnyx-call-control-id') ??
+        (typeof body?.call_control_id === 'string' ? body.call_control_id : undefined);
       const result = await deps.service.transferCall({
         instanceGuid: String(body?.instance_guid ?? req.query.instance_guid ?? ''),
         callGuid: String(body?.call_guid ?? req.query.call_guid ?? ''),
+        callControlId,
         targetId: String(body?.target_id ?? ''),
       });
       res.json(result);

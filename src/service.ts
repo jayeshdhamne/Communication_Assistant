@@ -821,8 +821,6 @@ export class CommunicationAssistantService {
 
       if (callControlId) {
         await this.telnyx.answerCall(apiKey, callControlId, JSON.stringify({ call_guid: callGuid }));
-        await this.telnyx.startAssistantOnCall(apiKey, callControlId, rec.telnyx_assistant_id);
-        this.scheduleMinuteLimit(apiKey, callControlId, rec.template_json.limits.minutes_per_call);
       }
 
       await this.events.emit(
@@ -838,7 +836,7 @@ export class CommunicationAssistantService {
       return { accepted: true, action: 'answered', call_guid: callGuid };
     }
 
-    if (eventType === 'call.answered' && existingCall && existingCall.direction === 'outbound') {
+    if (eventType === 'call.answered' && existingCall && existingCall.outcome === 'in_progress') {
       if (callControlId) {
         await this.telnyx.startAssistantOnCall(apiKey, callControlId, rec.telnyx_assistant_id);
         this.scheduleMinuteLimit(apiKey, callControlId, rec.template_json.limits.minutes_per_call);
@@ -895,19 +893,40 @@ export class CommunicationAssistantService {
     return { accepted: true, action: 'ignored', call_guid: existingCall?.call_guid ?? null };
   }
 
+  private async resolveToolCallContext(params: {
+    instanceGuid?: string;
+    callGuid?: string;
+    callControlId?: string;
+  }): Promise<{ instanceGuid: string; callGuid: string }> {
+    let instanceGuid = params.instanceGuid?.trim() || '';
+    let callGuid = params.callGuid?.trim() || '';
+
+    if ((!instanceGuid || !callGuid) && params.callControlId) {
+      const byCcid = await this.store.findCallByControlId(params.callControlId.trim());
+      if (byCcid) {
+        instanceGuid = instanceGuid || byCcid.instance_guid;
+        callGuid = callGuid || byCcid.call_guid;
+      }
+    }
+
+    this.assertGuid(instanceGuid, 'instance_guid');
+    this.assertGuid(callGuid, 'call_guid');
+    return { instanceGuid, callGuid };
+  }
+
   async bookConsultation(params: {
-    instanceGuid: string;
-    callGuid: string;
+    instanceGuid?: string;
+    callGuid?: string;
+    callControlId?: string;
     idempotencyKey: string;
     callerName: string;
     callerEmail: string;
     startTime: string;
     notes?: string;
   }): Promise<{ status: 'booked' | 'failed'; booking_id: string | null; event: string; timezone: string; start_time: string; message: string | null }> {
-    this.assertGuid(params.instanceGuid, 'instance_guid');
-    this.assertGuid(params.callGuid, 'call_guid');
+    const ctx = await this.resolveToolCallContext(params);
 
-    const rec = await this.store.getReceptionist(params.instanceGuid);
+    const rec = await this.store.getReceptionist(ctx.instanceGuid);
     if (!rec) {
       throw new AppProblemError('not-found', 'Receptionist not found.', 404);
     }
@@ -941,7 +960,7 @@ export class CommunicationAssistantService {
             outcome: 'failed',
             template_guid: rec.template_guid,
             instance_guid: rec.instance_guid,
-            data: { call_guid: params.callGuid },
+            data: { call_guid: ctx.callGuid },
           }),
         );
         return {
@@ -960,7 +979,7 @@ export class CommunicationAssistantService {
           outcome: 'ok',
           template_guid: rec.template_guid,
           instance_guid: rec.instance_guid,
-          data: { call_guid: params.callGuid },
+          data: { call_guid: ctx.callGuid },
         }),
       );
       return {
@@ -978,7 +997,7 @@ export class CommunicationAssistantService {
           outcome: 'failed',
           template_guid: rec.template_guid,
           instance_guid: rec.instance_guid,
-          data: { call_guid: params.callGuid },
+          data: { call_guid: ctx.callGuid },
         }),
       );
       return {
@@ -993,14 +1012,14 @@ export class CommunicationAssistantService {
   }
 
   async transferCall(params: {
-    instanceGuid: string;
-    callGuid: string;
+    instanceGuid?: string;
+    callGuid?: string;
+    callControlId?: string;
     targetId: string;
   }): Promise<{ status: 'transferred' | 'failed'; call_guid: string; target_id: string; message: string | null }> {
-    this.assertGuid(params.instanceGuid, 'instance_guid');
-    this.assertGuid(params.callGuid, 'call_guid');
+    const ctx = await this.resolveToolCallContext(params);
 
-    const rec = await this.store.getReceptionist(params.instanceGuid);
+    const rec = await this.store.getReceptionist(ctx.instanceGuid);
     if (!rec) {
       throw new AppProblemError('not-found', 'Receptionist not found.', 404);
     }
@@ -1012,7 +1031,7 @@ export class CommunicationAssistantService {
           outcome: 'failed',
           template_guid: rec.template_guid,
           instance_guid: rec.instance_guid,
-          data: { call_guid: params.callGuid },
+          data: { call_guid: ctx.callGuid },
         }),
       );
       throw new AppProblemError('rule-violation', `Target "${params.targetId}" is not in transfer_to.`, 400);
@@ -1026,13 +1045,13 @@ export class CommunicationAssistantService {
           outcome: 'failed',
           template_guid: rec.template_guid,
           instance_guid: rec.instance_guid,
-          data: { call_guid: params.callGuid },
+          data: { call_guid: ctx.callGuid },
         }),
       );
       throw new AppProblemError('rule-violation', `No telephone number is configured for target "${params.targetId}".`, 400);
     }
 
-    const call = await this.store.getCall(params.callGuid);
+    const call = await this.store.getCall(ctx.callGuid);
     const connection = await this.store.getTelnyxConnection(rec.owner_guid);
     if (!call || !call.telnyx_call_control_id || !connection) {
       await this.events.emit(
@@ -1041,7 +1060,7 @@ export class CommunicationAssistantService {
           outcome: 'failed',
           template_guid: rec.template_guid,
           instance_guid: rec.instance_guid,
-          data: { call_guid: params.callGuid },
+          data: { call_guid: ctx.callGuid },
         }),
       );
       throw new AppProblemError('not-found', 'Active call control session not found.', 404);
@@ -1057,13 +1076,13 @@ export class CommunicationAssistantService {
         outcome: 'ok',
         template_guid: rec.template_guid,
         instance_guid: rec.instance_guid,
-        data: { call_guid: params.callGuid },
+        data: { call_guid: ctx.callGuid },
       }),
     );
 
     return {
       status: 'transferred',
-      call_guid: params.callGuid,
+      call_guid: ctx.callGuid,
       target_id: params.targetId,
       message: null,
     };
