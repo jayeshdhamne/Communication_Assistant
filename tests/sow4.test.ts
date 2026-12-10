@@ -54,6 +54,10 @@ describe('SOW 00-04 Communication Assistant automated verification', () => {
 
     const config = {
       ...loadConfig(),
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      supabaseServiceRoleKey: '',
+      supabaseDbUrl: '',
       gatewayBaseUrl,
       publicBaseUrl: 'http://127.0.0.1:3000',
       secretEncryptionKey: crypto.createHash('sha256').update('test-encryption-key').digest('hex'),
