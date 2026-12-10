@@ -1,0 +1,12 @@
+# Copyright 2026 Lotus AI Works LLC. Proprietary and confidential.
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+coverage/
+playwright-report/
+test-results/

@@ -1,0 +1,26 @@
+{
+  "name": "safi-communication-assistant-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Copyright 2026 Lotus AI Works LLC. Proprietary and confidential. Workshop UI.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@assistant-ui/react": "^0.7.90",
+    "@supabase/supabase-js": "^2.49.1",
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6"
+  }
+}

@@ -1,0 +1,25 @@
+# Copyright 2026 Lotus AI Works LLC. Proprietary and confidential.
+# Updated Caddyfile snippet for EC2 (/etc/caddy/Caddyfile) so SOW 00-04 webhook and tool endpoints
+# bypass outer basicauth while remaining protected by Telnyx Ed25519 signature / tool bearer token.
+
+52.206.54.6.sslip.io {
+    encode gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    @provider path /v1/webhooks/telnyx/* /v1/tools/* /health
+    handle @provider {
+        reverse_proxy 127.0.0.1:3000
+    }
+
+    handle {
+        # Remove basicauth before handover so Lotus AI Works testers can reach the Workshop & API directly.
+        reverse_proxy 127.0.0.1:3000
+    }
+}

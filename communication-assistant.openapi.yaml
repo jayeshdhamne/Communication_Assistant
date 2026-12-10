@@ -1,0 +1,988 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: Communication Assistant Service
+  version: 1.0.0
+  summary: AI telephone receptionist service built on Telnyx, n8n, Calnode, Supabase, ClickHouse, and the Standard Instantiation Gateway.
+  description: |
+    Copyright 2026 Lotus AI Works LLC. Proprietary and confidential.
+
+    The Communication Assistant creates and operates AI telephone receptionists from registered Receptionist Templates.
+    It registers every Template and Receptionist Instance through the Standard Instantiation Gateway using the caller's own sign-in token,
+    while adding the thirteen service-specific operations defined in SOW 00-04:
+
+    - Owner setup: `connect_telnyx`
+    - Receptionist lifecycle: `create_receptionist`, `get_receptionist`
+    - Owner-approved changes: `propose_change`, `approve_change`, `reject_change`
+    - Owner-approved outbound calls: `request_outbound_call`, `approve_outbound_call`
+    - Call records: `list_calls`, `get_call`
+    - Telephony webhook: `receive_call_event`
+    - In-call receptionist tools: `book_consultation`, `transfer_call`
+
+    Enforced service rules:
+    - Every receptionist never changes after creation; an approved change creates a new Template and a new Receptionist Instance.
+    - No change and no outbound call goes live without explicit owner approval (`approve_change`, `approve_outbound_call` are never exposed as AI tools).
+    - Telnyx API keys stay in the service's secret store and never appear in conversations, Templates, events, or logs.
+    - Telephone numbers never appear in Templates, the Gateway, or events.
+    - Calls are never recorded and no call transcripts are stored.
+servers:
+  - url: /v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Account
+  - name: Receptionists
+  - name: Changes
+  - name: Outbound Calls
+  - name: Calls
+  - name: Webhooks
+  - name: Receptionist Tools
+
+paths:
+  /telnyx/connect:
+    post:
+      tags: [Account]
+      operationId: connect_telnyx
+      summary: Store the owner's Telnyx key in the service's secret store.
+      description: >
+        Called by the owner through a dedicated form, never through the Workshop conversation.
+        Stores the owner's Telnyx API key (and optional webhook verification key and test number configuration)
+        in the service's secret store. Secrets are write-only and never returned or logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectTelnyxRequest'
+      responses:
+        '200':
+          description: Telnyx credentials stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelnyxConnectionStatus'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+
+  /receptionists:
+    post:
+      tags: [Receptionists]
+      operationId: create_receptionist
+      summary: Create a separate Telnyx assistant from a registered Template, assign the number, and register it as an Instance.
+      description: >
+        Called by the Workshop AI. Fetches the registered Template from the Gateway, verifies all service rules
+        (including `says_it_is_ai: true`, greeting discloses AI, `recording: "off"`, and no secrets or phone numbers),
+        creates a dedicated Telnyx voice assistant, assigns the configured Telnyx phone number,
+        registers the Instance via the Gateway, and emits `receptionist.created`.
+        Sending the same `Idempotency-Key` again returns the existing receptionist without creating a duplicate assistant.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReceptionistRequest'
+      responses:
+        '201':
+          description: Receptionist created and registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceptionistRecord'
+        '200':
+          description: This Idempotency-Key was used before. The existing receptionist record is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceptionistRecord'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /receptionists/{instance_guid}:
+    get:
+      tags: [Receptionists]
+      operationId: get_receptionist
+      summary: Read one receptionist.
+      description: >
+        Called by the Workshop AI to inspect a receptionist belonging to the signed-in owner.
+        Returns 404 or 403 if the record belongs to a different owner.
+      parameters:
+        - name: instance_guid
+          in: path
+          required: true
+          description: The Instance GUID returned by `create_receptionist`.
+          schema:
+            $ref: '#/components/schemas/Guid'
+      responses:
+        '200':
+          description: The receptionist record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceptionistRecord'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /receptionists/{instance_guid}/changes:
+    post:
+      tags: [Changes]
+      operationId: propose_change
+      summary: Store one precise change to the greeting or the knowledge, as the owner asked for it.
+      description: >
+        Called by the Workshop AI. Validates that the proposed change does not contain any secret,
+        phone number, or rule violation, stores it as pending approval, and emits `change.proposed`.
+        The live receptionist is not altered.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: instance_guid
+          in: path
+          required: true
+          description: The receptionist Instance GUID to base the new version on.
+          schema:
+            $ref: '#/components/schemas/Guid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposeChangeRequest'
+      responses:
+        '201':
+          description: Change stored and awaiting owner approval.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeRecord'
+        '200':
+          description: This Idempotency-Key was used before. The stored change record is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeRecord'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /changes/{change_guid}/approve:
+    post:
+      tags: [Changes]
+      x-owner-action-only: true
+      operationId: approve_change
+      summary: Register the proposed change as a new Template, create a new receptionist from it, and move the number to it.
+      description: >
+        Called only when the owner presses Approve in the Workshop UI. Never exposed as an AI tool.
+        Applies the change to a copy of the receptionist's Template, validates it against the Receptionist Template schema,
+        registers the new Template via the Gateway with `parent_template_guid` set to the previous Template,
+        creates a new Telnyx assistant and Instance, moves the telephone number to the new assistant,
+        leaves the old receptionist untouched (no longer answering the number), and emits `change.approved`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: change_guid
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Guid'
+      responses:
+        '200':
+          description: Change approved and new receptionist is live.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApproveChangeResult'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /changes/{change_guid}/reject:
+    post:
+      tags: [Changes]
+      x-owner-action-only: true
+      operationId: reject_change
+      summary: Mark a proposed change rejected. Nothing goes live.
+      description: >
+        Called only when the owner presses Reject in the Workshop UI. Never exposed as an AI tool.
+        Marks the change rejected without registering any Template or modifying any receptionist, and emits `change.rejected`.
+      parameters:
+        - name: change_guid
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Guid'
+      responses:
+        '200':
+          description: Change marked rejected.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeRecord'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /receptionists/{instance_guid}/outbound-calls:
+    post:
+      tags: [Outbound Calls]
+      operationId: request_outbound_call
+      summary: Store a request to call one test caller, with the reason.
+      description: >
+        Called by the Workshop AI. Verifies the receptionist allows outbound calls, the target is on the owner's
+        approved list of test callers, and daily limits are not exceeded, then stores the request as pending approval
+        and emits `outbound.requested`. Places no call until approved by the owner.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: instance_guid
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Guid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestOutboundCallRequest'
+      responses:
+        '201':
+          description: Outbound call request stored and awaiting owner approval.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboundCallRequestRecord'
+        '200':
+          description: This Idempotency-Key was used before. The stored request record is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboundCallRequestRecord'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /outbound-calls/{request_guid}/approve:
+    post:
+      tags: [Outbound Calls]
+      x-owner-action-only: true
+      operationId: approve_outbound_call
+      summary: Approve and place that one outbound call.
+      description: >
+        Called only when the owner presses Approve in the Workshop UI. Never exposed as an AI tool.
+        Re-checks that the recipient is on the approved test callers list and daily call/cost limits are not reached,
+        places the single outbound call via Telnyx, records the outbound call, and emits `outbound.approved`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: request_guid
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Guid'
+      responses:
+        '200':
+          description: Outbound call approved and placed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApproveOutboundCallResult'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /calls:
+    get:
+      tags: [Calls]
+      operationId: list_calls
+      summary: List the record of each call.
+      description: >
+        Called by the Workshop AI. Returns call records belonging strictly to the signed-in owner,
+        containing time, length, direction, outcome, and cost (never recordings or transcripts).
+      parameters:
+        - name: instance_guid
+          in: query
+          required: false
+          description: Optional filter for calls handled by one receptionist Instance.
+          schema:
+            $ref: '#/components/schemas/Guid'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Call records for the signed-in owner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallListResponse'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+
+  /calls/{call_guid}:
+    get:
+      tags: [Calls]
+      operationId: get_call
+      summary: Read one call's record.
+      description: >
+        Called by the Workshop AI. Reads when the call happened, how long it lasted, which way it went,
+        what happened, and what it cost. Owner-scoped.
+      parameters:
+        - name: call_guid
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Guid'
+      responses:
+        '200':
+          description: One call record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallRecord'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /webhooks/telnyx/calls:
+    post:
+      tags: [Webhooks]
+      operationId: receive_call_event
+      summary: Verify Telnyx's webhook signature, record call start or end, and enforce limits.
+      description: >
+        Called by Telnyx. Verifies the Ed25519 signature (`telnyx-signature-ed25519` and `telnyx-timestamp`)
+        before acting on any event. Invalid or missing signatures are refused with 401/403 and change nothing.
+        On call initiation, verifies the caller is on the test callers list and daily calls/cost limits are not reached;
+        otherwise responds with the single test-line sentence and ends the call, emitting `call.refused`.
+        Enforces `minutes_per_call` hangup timer, saves the call record on hangup, and emits `call.answered` / `call.ended`.
+      security:
+        - telnyxSignature: []
+      parameters:
+        - name: telnyx-signature-ed25519
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: telnyx-timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelnyxCallWebhookPayload'
+      responses:
+        '200':
+          description: Webhook verified and processed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CallWebhookAck'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+
+  /tools/book-consultation:
+    post:
+      tags: [Receptionist Tools]
+      operationId: book_consultation
+      summary: Book the free consultation in Calnode through n8n during a live call.
+      description: >
+        Called by the Telnyx receptionist assistant during a call.
+        Validates that the receptionist Template specifies `calendar.provider: "calnode"`,
+        forwards the booking request to the n8n workflow targeting the Template's `calendar.event` (`free-consultation`)
+        and `calendar.timezone`, and emits `booking.made` (`ok` or `failed`).
+      security:
+        - receptionistToolAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookConsultationRequest'
+      responses:
+        '200':
+          description: Consultation booking attempted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResult'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /tools/transfer-call:
+    post:
+      tags: [Receptionist Tools]
+      operationId: transfer_call
+      summary: Transfer the caller to a person named in `transfer_to`.
+      description: >
+        Called by the Telnyx receptionist assistant during a call.
+        Verifies `target_id` is present in the receptionist Template's `transfer_to` array,
+        resolves the target's telephone number solely from the service's private configuration (never from the Template),
+        initiates the Telnyx transfer, and emits `call.transferred` (`ok` or `failed`).
+      security:
+        - receptionistToolAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferCallRequest'
+      responses:
+        '200':
+          description: Call transfer initiated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferResult'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: The owner's sign-in token. Passed through to the Standard Instantiation Gateway for Template and Instance operations.
+    telnyxSignature:
+      type: apiKey
+      in: header
+      name: telnyx-signature-ed25519
+      description: Telnyx Ed25519 webhook signature verified against the timestamp and raw request body.
+    receptionistToolAuth:
+      type: http
+      scheme: bearer
+      description: Internal service-issued token configured on the Telnyx assistant's webhook tool definitions.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: A new version 7 UUID made by the caller for each new request. Send the same one again only to repeat the same request safely.
+      schema:
+        $ref: '#/components/schemas/Guid'
+
+  responses:
+    Invalid:
+      description: The request failed validation, violated a service rule, or contained a secret. Nothing was changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotSignedIn:
+      description: The sign-in token or Telnyx webhook signature is missing or invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotAllowed:
+      description: The caller is signed in but may not perform this action or access this record.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: No such resource exists, or the caller may not see it.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Guid:
+      description: A standard UUID (RFC 9562), lower case.
+      type: string
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      examples:
+        - 01a25e3f-64a0-7695-89b0-8299c2a2c8ff
+
+    Id:
+      description: A short ID: lower-case words joined by hyphens.
+      type: string
+      pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'
+      maxLength: 63
+
+    Timestamp:
+      description: A moment in UTC (RFC 3339).
+      type: string
+      format: date-time
+      examples:
+        - '2026-12-10T14:05:09.120Z'
+
+    Name:
+      description: A name for people to read. It need not be unique.
+      type: string
+      minLength: 1
+      maxLength: 80
+
+    KnowledgeItem:
+      type: object
+      additionalProperties: false
+      required: [title, text]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+
+    ConnectTelnyxRequest:
+      type: object
+      additionalProperties: false
+      required: [telnyx_api_key]
+      properties:
+        telnyx_api_key:
+          description: The owner's Telnyx API v2 key. Stored in the secret store and never returned or logged.
+          type: string
+          minLength: 10
+          maxLength: 256
+          writeOnly: true
+        telnyx_public_key:
+          description: Optional base64 Ed25519 public key from Telnyx Mission Control for webhook verification.
+          type: string
+          minLength: 16
+          maxLength: 256
+          writeOnly: true
+        phone_number:
+          description: Optional E.164 test phone number configured on the owner's Telnyx account. Stored privately in configuration, never in Templates, Gateway, or events.
+          type: string
+          pattern: '^\+[1-9][0-9]{6,14}$'
+          writeOnly: true
+
+    TelnyxConnectionStatus:
+      type: object
+      additionalProperties: false
+      required: [connected, updated_at]
+      properties:
+        connected:
+          type: boolean
+        has_public_key:
+          type: boolean
+        has_phone_number:
+          type: boolean
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    CreateReceptionistRequest:
+      type: object
+      additionalProperties: false
+      required: [template_guid]
+      properties:
+        template_guid:
+          description: The GUID of a Receptionist Template already registered in the Gateway.
+          $ref: '#/components/schemas/Guid'
+        name:
+          description: Optional display name for this receptionist Instance. Defaults to the Template's `name`.
+          $ref: '#/components/schemas/Name'
+
+    ReceptionistRecord:
+      type: object
+      additionalProperties: false
+      required: [instance_guid, template_guid, owner_guid, name, telnyx_assistant_id, status, active, created_at]
+      properties:
+        instance_guid:
+          $ref: '#/components/schemas/Guid'
+        template_guid:
+          $ref: '#/components/schemas/Guid'
+        parent_template_guid:
+          oneOf:
+            - $ref: '#/components/schemas/Guid'
+            - type: 'null'
+        owner_guid:
+          $ref: '#/components/schemas/Guid'
+        name:
+          $ref: '#/components/schemas/Name'
+        telnyx_assistant_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        status:
+          enum: [active, superseded]
+        active:
+          type: boolean
+        recording:
+          const: off
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    ProposeChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [field]
+      properties:
+        field:
+          enum: [greeting, knowledge]
+        greeting:
+          description: Required when `field` is `greeting`. Must disclose that the receptionist is an AI.
+          type: string
+          minLength: 1
+          maxLength: 300
+        knowledge:
+          description: Required when `field` is `knowledge`. Replaces the Template's knowledge list with this exact list.
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/KnowledgeItem'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 300
+
+    ChangeRecord:
+      type: object
+      additionalProperties: false
+      required: [change_guid, instance_guid, template_guid, owner_guid, field, status, created_at]
+      properties:
+        change_guid:
+          $ref: '#/components/schemas/Guid'
+        instance_guid:
+          $ref: '#/components/schemas/Guid'
+        template_guid:
+          $ref: '#/components/schemas/Guid'
+        owner_guid:
+          $ref: '#/components/schemas/Guid'
+        field:
+          enum: [greeting, knowledge]
+        greeting:
+          type: [string, 'null']
+        knowledge:
+          oneOf:
+            - type: array
+              items:
+                $ref: '#/components/schemas/KnowledgeItem'
+            - type: 'null'
+        reason:
+          type: [string, 'null']
+        status:
+          enum: [pending, approved, rejected]
+        new_template_guid:
+          oneOf:
+            - $ref: '#/components/schemas/Guid'
+            - type: 'null'
+        new_instance_guid:
+          oneOf:
+            - $ref: '#/components/schemas/Guid'
+            - type: 'null'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        decided_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+
+    ApproveChangeResult:
+      type: object
+      additionalProperties: false
+      required: [change, new_template_guid, new_receptionist]
+      properties:
+        change:
+          $ref: '#/components/schemas/ChangeRecord'
+        new_template_guid:
+          $ref: '#/components/schemas/Guid'
+        new_receptionist:
+          $ref: '#/components/schemas/ReceptionistRecord'
+
+    RequestOutboundCallRequest:
+      type: object
+      additionalProperties: false
+      required: [test_caller_id, reason]
+      properties:
+        test_caller_id:
+          description: Identifier of an agreed test caller from the service's test callers list. Never a raw telephone number.
+          $ref: '#/components/schemas/Guid'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 300
+
+    OutboundCallRequestRecord:
+      type: object
+      additionalProperties: false
+      required: [request_guid, instance_guid, owner_guid, test_caller_id, reason, status, created_at]
+      properties:
+        request_guid:
+          $ref: '#/components/schemas/Guid'
+        instance_guid:
+          $ref: '#/components/schemas/Guid'
+        owner_guid:
+          $ref: '#/components/schemas/Guid'
+        test_caller_id:
+          $ref: '#/components/schemas/Guid'
+        reason:
+          type: string
+        status:
+          enum: [pending, approved, placed, refused]
+        call_guid:
+          oneOf:
+            - $ref: '#/components/schemas/Guid'
+            - type: 'null'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        approved_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+
+    ApproveOutboundCallResult:
+      type: object
+      additionalProperties: false
+      required: [request, call_guid]
+      properties:
+        request:
+          $ref: '#/components/schemas/OutboundCallRequestRecord'
+        call_guid:
+          $ref: '#/components/schemas/Guid'
+
+    CallRecord:
+      description: Metadata for one call. Never contains audio recordings, transcripts, or raw telephone numbers.
+      type: object
+      additionalProperties: false
+      required: [call_guid, instance_guid, owner_guid, started_at, duration_seconds, direction, outcome, cost_usd]
+      properties:
+        call_guid:
+          $ref: '#/components/schemas/Guid'
+        instance_guid:
+          $ref: '#/components/schemas/Guid'
+        owner_guid:
+          $ref: '#/components/schemas/Guid'
+        started_at:
+          $ref: '#/components/schemas/Timestamp'
+        ended_at:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        duration_seconds:
+          type: integer
+          minimum: 0
+        direction:
+          enum: [inbound, outbound]
+        outcome:
+          enum: [in_progress, completed, refused, transferred, failed]
+        cost_usd:
+          type: number
+          minimum: 0
+
+    CallListResponse:
+      type: object
+      additionalProperties: false
+      required: [calls, total]
+      properties:
+        calls:
+          type: array
+          items:
+            $ref: '#/components/schemas/CallRecord'
+        total:
+          type: integer
+          minimum: 0
+
+    TelnyxCallWebhookPayload:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [event_type, id, occurred_at, payload]
+          properties:
+            event_type:
+              type: string
+            id:
+              type: string
+            occurred_at:
+              $ref: '#/components/schemas/Timestamp'
+            payload:
+              type: object
+              additionalProperties: true
+
+    CallWebhookAck:
+      type: object
+      additionalProperties: false
+      required: [accepted, action]
+      properties:
+        accepted:
+          type: boolean
+        action:
+          enum: [answered, refused_unlisted, refused_limit, ended, ignored]
+        call_guid:
+          oneOf:
+            - $ref: '#/components/schemas/Guid'
+            - type: 'null'
+
+    BookConsultationRequest:
+      type: object
+      additionalProperties: false
+      required: [instance_guid, call_guid, caller_name, caller_email, start_time]
+      properties:
+        instance_guid:
+          $ref: '#/components/schemas/Guid'
+        call_guid:
+          $ref: '#/components/schemas/Guid'
+        caller_name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        caller_email:
+          type: string
+          format: email
+        start_time:
+          $ref: '#/components/schemas/Timestamp'
+        notes:
+          type: string
+          maxLength: 500
+
+    BookingResult:
+      type: object
+      additionalProperties: false
+      required: [status, event, timezone, start_time]
+      properties:
+        status:
+          enum: [booked, failed]
+        booking_id:
+          type: [string, 'null']
+        event:
+          $ref: '#/components/schemas/Id'
+        timezone:
+          type: string
+        start_time:
+          $ref: '#/components/schemas/Timestamp'
+        message:
+          type: [string, 'null']
+
+    TransferCallRequest:
+      type: object
+      additionalProperties: false
+      required: [instance_guid, call_guid, target_id]
+      properties:
+        instance_guid:
+          $ref: '#/components/schemas/Guid'
+        call_guid:
+          $ref: '#/components/schemas/Guid'
+        target_id:
+          description: Person ID listed in the receptionist Template's `transfer_to` field.
+          $ref: '#/components/schemas/Id'
+
+    TransferResult:
+      type: object
+      additionalProperties: false
+      required: [status, call_guid, target_id]
+      properties:
+        status:
+          enum: [transferred, failed]
+        call_guid:
+          $ref: '#/components/schemas/Guid'
+        target_id:
+          $ref: '#/components/schemas/Id'
+        message:
+          type: [string, 'null']
+
+    Problem:
+      description: The one shape every refusal takes (RFC 9457).
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          description: A short code for the kind of problem.
+          enum:
+            - invalid-request
+            - template-fails-schema
+            - hash-mismatch
+            - secret-found
+            - not-signed-in
+            - not-allowed
+            - not-found
+            - rule-violation
+            - limit-reached
+            - invalid-signature
+            - internal
+        title:
+          description: One plain sentence saying what was wrong.
+          type: string
+        status:
+          type: integer
+        errors:
+          description: Each place the request or the Template failed, where that applies.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, message]
+            properties:
+              path:
+                type: string
+              message:
+                type: string

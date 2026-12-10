@@ -1,0 +1,206 @@
+{
+  "name": "SOW 00-04 · Book Free Consultation",
+  "nodes": [
+    {
+      "id": "sow4-book-webhook-01",
+      "name": "Booking request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [0, 0],
+      "webhookId": "sow4-book-consultation-webhook",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sow4-book-consultation",
+        "authentication": "none",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "sow4-book-validate-02",
+      "name": "Complete request?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [240, 0],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-idem",
+              "leftValue": "={{ $json.body.idempotency_key }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-slug",
+              "leftValue": "={{ $json.body.event_type_slug }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-start",
+              "leftValue": "={{ $json.body.start_at }}",
+              "rightValue": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            },
+            {
+              "id": "cond-name",
+              "leftValue": "={{ $json.body.name }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-email",
+              "leftValue": "={{ $json.body.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "sow4-calnode-post-03",
+      "name": "Calnode booking",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, -100],
+      "parameters": {
+        "method": "POST",
+        "url": "http://calnode:3000/v1/bookings",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.body.idempotency_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event_type_slug: $json.body.event_type_slug || 'free-consultation', start_at: $json.body.start_at, name: $json.body.name, email: $json.body.email, phone: $json.body.phone || '', timezone: $json.body.timezone || 'America/Los_Angeles' }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "sow4-book-resp-04",
+      "name": "Return booking",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [720, -100],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.statusCode < 300 ? { ok: true, replayed: String(($json.headers || {})['idempotency-replayed'] || '') === 'true', booking: $json.body } : { ok: false, status: $json.statusCode, error: ($json.body && $json.body.error) || 'booking failed' } }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      }
+    },
+    {
+      "id": "sow4-book-err-05",
+      "name": "Reject incomplete",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [480, 120],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: 'idempotency_key, event_type_slug, start_at, name and email are required' } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Booking request": {
+      "main": [
+        [
+          {
+            "node": "Complete request?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete request?": {
+      "main": [
+        [
+          {
+            "node": "Calnode booking",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject incomplete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calnode booking": {
+      "main": [
+        [
+          {
+            "node": "Return booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false
+  },
+  "id": "sow4BookConsult1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {},
+  "tags": []
+}

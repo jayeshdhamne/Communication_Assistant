@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://safi.ai/schemas/00/receptionist-template/1.0.0/receptionist-template.schema.json",
+  "$comment": "Copyright 2026 Lotus AI Works LLC. Proprietary and confidential.",
+  "title": "Receptionist Template",
+  "description": "An AI receptionist on the telephone: what it knows about the business, its greeting, voice and language, the calendar it may book into, and its calling rules. Every field is required and unknown fields are refused. A Template never contains a secret, a password, a key or a person's private details.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "name",
+    "business",
+    "greeting",
+    "says_it_is_ai",
+    "voice",
+    "language",
+    "knowledge",
+    "calendar",
+    "transfer_to",
+    "outbound",
+    "limits",
+    "recording"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this schema the Template was written for.",
+      "const": "1.0.0"
+    },
+    "name": {
+      "description": "Name shown to people.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "business": {
+      "description": "ID of the business in the shared business description.",
+      "$ref": "#/$defs/id"
+    },
+    "greeting": {
+      "description": "The first thing it says. It must say it is an AI.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "says_it_is_ai": {
+      "const": true
+    },
+    "voice": {
+      "description": "ID of a voice in the service's configuration.",
+      "$ref": "#/$defs/id"
+    },
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2}-[A-Z]{2}$"
+    },
+    "knowledge": {
+      "description": "What it knows about the business.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "text"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          }
+        }
+      }
+    },
+    "calendar": {
+      "description": "The calendar it may book into.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "event",
+        "timezone"
+      ],
+      "properties": {
+        "provider": {
+          "const": "calnode"
+        },
+        "event": {
+          "$ref": "#/$defs/id"
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "transfer_to": {
+      "description": "IDs of the people it may transfer a caller to. Their numbers are in the service's configuration, never here.",
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 5,
+      "items": {
+        "$ref": "#/$defs/id"
+      },
+      "uniqueItems": true
+    },
+    "outbound": {
+      "description": "Whether it may place calls. Every outbound call needs the owner's approval.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowed",
+        "needs_owner_approval"
+      ],
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "needs_owner_approval": {
+          "const": true
+        }
+      }
+    },
+    "limits": {
+      "description": "Limits on calls.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "calls_per_day",
+        "minutes_per_call",
+        "cost_per_day_usd"
+      ],
+      "properties": {
+        "calls_per_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "minutes_per_call": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "cost_per_day_usd": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      }
+    },
+    "recording": {
+      "description": "Calls are not recorded.",
+      "const": "off"
+    }
+  },
+  "$defs": {
+    "id": {
+      "description": "A short ID: lower-case words joined by hyphens.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "maxLength": 63
+    }
+  }
+}

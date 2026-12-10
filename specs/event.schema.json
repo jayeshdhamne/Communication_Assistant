@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://safi.ai/schemas/00/event/1.0.0/event.schema.json",
+  "$comment": "Copyright 2026 Lotus AI Works LLC. Proprietary and confidential.",
+  "title": "Event",
+  "description": "The one shape in which every Service records what happens in it: each thing created, each change of state and each result. One event is one row in the ClickHouse table `events`. Every field is required and unknown fields are refused. An event never contains a secret, and never contains what a person wrote or what a Template says; it carries GUIDs, IDs, counts and times only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_guid", "time", "service", "name", "outcome", "template_guid", "instance_guid", "actor_guid", "trace_id", "data"],
+  "properties": {
+    "event_guid": { "description": "A new version 7 UUID made by the Service for this event.", "$ref": "#/$defs/guid" },
+    "time": { "description": "When it happened, in UTC (RFC 3339), to the millisecond.", "type": "string", "format": "date-time" },
+    "service": { "description": "ID of the Service that recorded it.", "$ref": "#/$defs/id", "examples": ["safi-agent"] },
+    "name": {
+      "description": "What happened: the thing, a dot, then what happened to it, in the past tense.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "maxLength": 63,
+      "examples": ["agent.created", "training.approved"]
+    },
+    "outcome": {
+      "description": "ok - it was done. refused - a rule stopped it and nothing changed. failed - something broke.",
+      "enum": ["ok", "refused", "failed"]
+    },
+    "template_guid": { "description": "The Template involved, or null if there is none.", "oneOf": [{ "$ref": "#/$defs/guid" }, { "type": "null" }] },
+    "instance_guid": { "description": "The Instance involved, or null if there is none.", "oneOf": [{ "$ref": "#/$defs/guid" }, { "type": "null" }] },
+    "actor_guid": { "description": "The signed-in person who caused it, or null if the Service did it by itself.", "oneOf": [{ "$ref": "#/$defs/guid" }, { "type": "null" }] },
+    "trace_id": { "description": "The OpenTelemetry trace this belongs to, or null if there is none.", "oneOf": [{ "type": "string", "pattern": "^[0-9a-f]{32}$" }, { "type": "null" }] },
+    "data": {
+      "description": "Details that belong to this kind of event. Each SOW lists the keys for its own events. Values are GUIDs, IDs, numbers, true or false only.",
+      "type": "object",
+      "maxProperties": 20,
+      "additionalProperties": { "type": ["string", "number", "boolean", "null"], "maxLength": 100 }
+    }
+  },
+  "$defs": {
+    "guid": {
+      "description": "A standard UUID (RFC 9562), lower case.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "id": {
+      "description": "A short ID: lower-case words joined by hyphens.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "maxLength": 63
+    }
+  },
+  "examples": [
+    {
+      "event_guid": "01a25e41-0c5e-7a10-9d2b-4f6a8c0e1b23",
+      "time": "2026-12-10T14:05:09.120Z",
+      "service": "safi-agent",
+      "name": "agent.created",
+      "outcome": "ok",
+      "template_guid": "01a25e3f-64a0-7695-89b0-8299c2a2c8ff",
+      "instance_guid": "01a25e40-1b2c-7d3e-8f40-5a6b7c8d9e0f",
+      "actor_guid": "01a25e3e-11aa-7b22-8c33-0d44e55f6a77",
+      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "data": {}
+    }
+  ]
+}

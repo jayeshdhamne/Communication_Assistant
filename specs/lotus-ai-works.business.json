@@ -1,0 +1,97 @@
+{
+  "schema_version": "1.0.0",
+  "id": "lotus-ai-works",
+  "name": "Lotus AI Works",
+  "legal_name": "Lotus AI Works LLC",
+  "website": "https://www.lotusaiworks.com/",
+  "summary": "Lotus AI Works builds a custom AI service around a customer's own business. The customer's customers reach it by email and phone, it answers from what it has been taught, and a named person at Lotus AI Works watches over it and steps in when needed.",
+  "offer": {
+    "name": "Custom AI service",
+    "description": "An AI service built around one business, to handle that business's customer communication by email and phone, with a named person at Lotus AI Works behind it.",
+    "first_consultation": "free",
+    "pricing": "on-request"
+  },
+  "delivery": {
+    "total_weeks": 4,
+    "steps": [
+      {
+        "id": "onboarding",
+        "name": "Onboarding to your own cloud",
+        "first_week": 0,
+        "last_week": 0,
+        "what_happens": "The customer gets an AWS account that they own, and grants Lotus AI Works access to it. This comes first, before the four weeks are counted."
+      },
+      {
+        "id": "consulting",
+        "name": "Consulting",
+        "first_week": 1,
+        "last_week": 1,
+        "what_happens": "Lotus AI Works learns the business and how it talks to its customers."
+      },
+      {
+        "id": "building",
+        "name": "Building",
+        "first_week": 2,
+        "last_week": 3,
+        "what_happens": "The service is built in the customer's own cloud and taught the business."
+      },
+      {
+        "id": "deploying",
+        "name": "Deploying",
+        "first_week": 4,
+        "last_week": 4,
+        "what_happens": "The service is deployed and starts running, with its named person assigned."
+      }
+    ]
+  },
+  "service": {
+    "channels": [
+      "email",
+      "phone"
+    ],
+    "human": "A named person at Lotus AI Works watches over the service and steps in when needed.",
+    "runs_in": "The customer's own cloud: an AWS account that the customer owns and grants Lotus AI Works access to."
+  },
+  "contact": {
+    "phone": "+1 408-465-7878",
+    "email": "info@lotusaiworks.com",
+    "address": "10801 National Blvd. Suite 500, Los Angeles, CA 90064"
+  },
+  "facts": [
+    {
+      "id": "what-we-do",
+      "title": "What Lotus AI Works does",
+      "text": "Lotus AI Works builds a custom AI service around a customer's own business. The customer's customers reach it by email and phone. It answers from what it has been taught."
+    },
+    {
+      "id": "named-person",
+      "title": "A person behind the service",
+      "text": "A named person at Lotus AI Works watches over each service and steps in when needed."
+    },
+    {
+      "id": "own-cloud",
+      "title": "Your own cloud comes first",
+      "text": "Before anything is built, the customer is onboarded to their own cloud: an AWS account that the customer owns and grants Lotus AI Works access to. The service is built and runs there."
+    },
+    {
+      "id": "four-weeks",
+      "title": "Four weeks from start to running",
+      "text": "Delivery takes four weeks. Week 1 is consulting, when Lotus AI Works learns the business. Weeks 2 and 3 are building. Week 4 is deploying, and the service is running at the end of it."
+    },
+    {
+      "id": "first-consultation",
+      "title": "The first consultation is free",
+      "text": "The first consultation with Lotus AI Works is free."
+    },
+    {
+      "id": "pricing",
+      "title": "Pricing",
+      "text": "Lotus AI Works does not publish prices. To talk about price, book the free first consultation."
+    },
+    {
+      "id": "contact",
+      "title": "How to reach Lotus AI Works",
+      "text": "Telephone +1 408-465-7878. Email info@lotusaiworks.com. Address: 10801 National Blvd. Suite 500, Los Angeles, CA 90064."
+    }
+  ]
+}

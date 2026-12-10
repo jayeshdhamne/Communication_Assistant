@@ -1,0 +1,406 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: Standard Instantiation Interface
+  version: 1.0.0
+  summary: Register Templates and the Instances made from them. The same four operations for every product.
+  description: |
+    Copyright 2026 Lotus AI Works LLC. Proprietary and confidential.
+
+    Every product registers what it creates through this interface, in the same way.
+    A product does not design, change or replace it.
+
+    How to use it, in order:
+    1. `register_template` stores a Template together with the JSON Schema that defines it, and returns the Template's GUID.
+    2. `register_instance` records that an Instance was made from a registered Template, and returns the Instance's GUID.
+    3. `get_template` and `get_instance` read a record back exactly as it was stored.
+
+    Rules that hold for every operation:
+    - The service assigns every GUID. Callers never choose one.
+    - The owner of a record is the signed-in caller. It is taken from the sign-in token, never from the request body.
+    - A stored record is never changed and never removed. A change is a new Template with the old one named as its parent.
+    - Never send a password, a key, a token or an Owner's private content. A request that contains one is refused.
+    - A registered Instance is a record that the Instance was created. It is not evidence that the Instance is running or ready.
+    - Every refusal has the same shape (`Problem`) and leaves nothing stored.
+servers:
+  - url: /v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Templates
+  - name: Instances
+
+paths:
+  /templates:
+    post:
+      tags: [Templates]
+      operationId: register_template
+      summary: Store a Template and the JSON Schema that defines it.
+      description: >
+        Call this when a product has a new Template, or a new version of one.
+        The service checks that `schema` is a valid JSON Schema (Draft 2020-12) and that `template` passes it,
+        then stores both and returns a GUID and a receipt.
+        For a new version, set `parent_template_guid` to the Template it replaces; the parent is left unchanged.
+        Sending the same Idempotency-Key again returns the record already stored.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterTemplateRequest'
+      responses:
+        '201':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateRecord'
+        '200':
+          description: This Idempotency-Key was used before. The record stored then is returned and nothing new is stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateRecord'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /templates/{template_guid}:
+    get:
+      tags: [Templates]
+      operationId: get_template
+      summary: Read one Template record exactly as it was stored.
+      description: Call this to fetch a Template, its schema and its parent, or to confirm a GUID is registered.
+      parameters:
+        - name: template_guid
+          in: path
+          required: true
+          description: The GUID returned by register_template.
+          schema:
+            $ref: '#/components/schemas/Guid'
+      responses:
+        '200':
+          description: The Template record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateRecord'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /instances:
+    post:
+      tags: [Instances]
+      operationId: register_instance
+      summary: Record that an Instance was made from a registered Template.
+      description: >
+        Call this each time a product creates an Instance. The service checks that the Template exists
+        and that `configuration_hash` matches `configuration`, then stores the record and returns a GUID and a receipt.
+        Send only the non-secret part of the Instance's configuration.
+        Sending the same Idempotency-Key again returns the record already stored.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterInstanceRequest'
+      responses:
+        '201':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstanceRecord'
+        '200':
+          description: This Idempotency-Key was used before. The record stored then is returned and nothing new is stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstanceRecord'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /instances/{instance_guid}:
+    get:
+      tags: [Instances]
+      operationId: get_instance
+      summary: Read one Instance record exactly as it was stored.
+      description: Call this to find which Template an Instance was made from, where it lives, or to confirm a GUID is registered.
+      parameters:
+        - name: instance_guid
+          in: path
+          required: true
+          description: The GUID returned by register_instance.
+          schema:
+            $ref: '#/components/schemas/Guid'
+      responses:
+        '200':
+          description: The Instance record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstanceRecord'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/NotAllowed'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: The sign-in token. It says who the caller is. The caller becomes the owner of what they register.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: A new version 7 UUID made by the caller for each new request. Send the same one again only to repeat the same request safely.
+      schema:
+        $ref: '#/components/schemas/Guid'
+
+  responses:
+    Invalid:
+      description: The request does not match its schema, the Template does not pass its own schema, the hash does not match, or a secret was found. Nothing was stored.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotSignedIn:
+      description: The sign-in token is missing or no longer valid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotAllowed:
+      description: The caller is signed in but may not do this. Nothing was changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: No such Template or Instance, or the caller may not see it.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Guid:
+      description: A standard UUID (RFC 9562), lower case. The service makes them as version 7.
+      type: string
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      examples:
+        - 01a25e3f-64a0-7695-89b0-8299c2a2c8ff
+
+    Sha256:
+      description: A SHA-256 fingerprint, as 64 lower-case hex characters.
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+
+    Timestamp:
+      description: A moment in UTC (RFC 3339).
+      type: string
+      format: date-time
+      examples:
+        - '2026-12-10T14:05:09Z'
+
+    Name:
+      description: A name for people to read. It need not be unique.
+      type: string
+      minLength: 1
+      maxLength: 80
+
+    Receipt:
+      description: Proof that a record was stored. Keep it with the GUID.
+      type: object
+      additionalProperties: false
+      required: [receipt_guid, record_sha256, archived_at]
+      properties:
+        receipt_guid:
+          $ref: '#/components/schemas/Guid'
+        record_sha256:
+          description: Fingerprint of the record as stored, so anyone can later confirm it has not changed.
+          $ref: '#/components/schemas/Sha256'
+        archived_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    RegisterTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, parent_template_guid, schema, template, source_uri]
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        parent_template_guid:
+          description: The registered Template this one replaces or was derived from, or null if it is new.
+          oneOf:
+            - $ref: '#/components/schemas/Guid'
+            - type: 'null'
+        schema:
+          description: The JSON Schema (Draft 2020-12) that defines this kind of Template. The service refuses the request if `template` does not pass it.
+          type: object
+        template:
+          description: The Template itself. It must pass `schema`.
+          type: object
+        source_uri:
+          description: Where the Template's file lives in Git, pinned to an exact revision, or null if it has no file.
+          type: [string, 'null']
+          format: uri
+      examples:
+        - name: Harbour Kettles Support
+          parent_template_guid: null
+          schema:
+            $schema: https://json-schema.org/draft/2020-12/schema
+            type: object
+            required: [name]
+            properties:
+              name:
+                type: string
+          template:
+            name: Harbour Kettles Support
+          source_uri: https://git.example.com/lotus-ai-works/agent-templates/blob/3f2a9c1e/support-agent.json
+
+    TemplateRecord:
+      description: A registered Template. Never changes after it is stored.
+      type: object
+      additionalProperties: false
+      required: [guid, name, parent_template_guid, schema, template, source_uri, owner_guid, status, receipt]
+      properties:
+        guid:
+          $ref: '#/components/schemas/Guid'
+        name:
+          $ref: '#/components/schemas/Name'
+        parent_template_guid:
+          oneOf:
+            - $ref: '#/components/schemas/Guid'
+            - type: 'null'
+        schema:
+          type: object
+        template:
+          type: object
+        source_uri:
+          type: [string, 'null']
+          format: uri
+        owner_guid:
+          description: GUID of the signed-in caller who registered it.
+          $ref: '#/components/schemas/Guid'
+        status:
+          description: registered - the record is stored.
+          enum: [registered]
+        receipt:
+          $ref: '#/components/schemas/Receipt'
+
+    RegisterInstanceRequest:
+      type: object
+      additionalProperties: false
+      required: [name, template_guid, configuration, configuration_hash, location]
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        template_guid:
+          description: The registered Template this Instance was made from.
+          $ref: '#/components/schemas/Guid'
+        configuration:
+          description: The non-secret part of the Instance's configuration. Never a password, key or token.
+          type: object
+        configuration_hash:
+          description: SHA-256 of `configuration` written as canonical JSON (RFC 8785). The service recomputes it and refuses a mismatch.
+          $ref: '#/components/schemas/Sha256'
+        location:
+          description: Where the Instance lives - the address people or services use to reach it.
+          type: string
+          format: uri
+      examples:
+        - name: Support desk, morning shift
+          template_guid: 01a25e3f-64a0-7695-89b0-8299c2a2c8ff
+          configuration:
+            language: en-IN
+          configuration_hash: 5f2b6d4c1e0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c
+          location: https://agents.example.com/a/01a25e40-1b2c-7d3e-8f40-5a6b7c8d9e0f
+
+    InstanceRecord:
+      description: A registered Instance. Never changes after it is stored. It records that the Instance was created, not that it is running.
+      type: object
+      additionalProperties: false
+      required: [guid, name, template_guid, configuration, configuration_hash, location, owner_guid, status, receipt]
+      properties:
+        guid:
+          $ref: '#/components/schemas/Guid'
+        name:
+          $ref: '#/components/schemas/Name'
+        template_guid:
+          $ref: '#/components/schemas/Guid'
+        configuration:
+          type: object
+        configuration_hash:
+          $ref: '#/components/schemas/Sha256'
+        location:
+          type: string
+          format: uri
+        owner_guid:
+          description: GUID of the signed-in caller who registered it.
+          $ref: '#/components/schemas/Guid'
+        status:
+          description: registered - the record is stored.
+          enum: [registered]
+        receipt:
+          $ref: '#/components/schemas/Receipt'
+
+    Problem:
+      description: The one shape every refusal takes (RFC 9457).
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          description: A short code for the kind of problem.
+          enum: [invalid-request, template-fails-schema, hash-mismatch, secret-found, not-signed-in, not-allowed, not-found, internal]
+        title:
+          description: One plain sentence saying what was wrong.
+          type: string
+        status:
+          type: integer
+        errors:
+          description: Each place the request or the Template failed, where that applies.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, message]
+            properties:
+              path:
+                description: Where the fault is, for example /template/mcp_servers/0.
+                type: string
+              message:
+                type: string
+      examples:
+        - type: template-fails-schema
+          title: The Template does not pass the schema sent with it.
+          status: 400
+          errors:
+            - path: /template/purpose
+              message: Required field is missing.

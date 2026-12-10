@@ -1,0 +1,39 @@
+{
+  "name": "safi-communication-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Copyright 2026 Lotus AI Works LLC. Proprietary and confidential. SOW 00-04 Communication Assistant.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "dev:gateway": "tsx watch src/gateway-stub.ts",
+    "build": "tsc -p tsconfig.json && npm --prefix web run build",
+    "start": "node dist/server.js",
+    "start:gateway": "node dist/gateway-stub.js",
+    "validate:specs": "tsx src/validate-specs.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "canonicalize": "^2.0.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "js-yaml": "^4.1.0",
+    "pg": "^8.13.3",
+    "uuid": "^11.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.11.11",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

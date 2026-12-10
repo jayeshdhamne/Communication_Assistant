@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://safi.ai/schemas/00/business/1.0.0/business.schema.json",
+  "$comment": "Copyright 2026 Lotus AI Works LLC. Proprietary and confidential.",
+  "title": "Business Description",
+  "description": "The one shared description of a business. Every Service takes its facts about the business from this file, so that the website, the receptionist and the agent cannot contradict each other. Every field is required and unknown fields are refused. It never contains a secret.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "name", "legal_name", "website", "summary", "offer", "delivery", "service", "contact", "facts"],
+  "properties": {
+    "schema_version": { "description": "Version of this schema the file was written for.", "const": "1.0.0" },
+    "id": { "description": "Short ID of the business.", "$ref": "#/$defs/id" },
+    "name": { "description": "The name people know the business by.", "type": "string", "minLength": 1, "maxLength": 80 },
+    "legal_name": { "description": "The registered name of the business.", "type": "string", "minLength": 1, "maxLength": 120 },
+    "website": { "description": "The public website.", "type": "string", "format": "uri" },
+    "summary": { "description": "What the business does, in two or three plain sentences.", "type": "string", "minLength": 1, "maxLength": 1000 },
+    "offer": {
+      "description": "What the business sells.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "first_consultation", "pricing"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "first_consultation": { "description": "What the first consultation costs.", "enum": ["free", "paid"] },
+        "pricing": { "description": "published: prices may be quoted from this file. on-request: no price is ever quoted; the person is offered a consultation.", "enum": ["published", "on-request"] }
+      }
+    },
+    "delivery": {
+      "description": "How the business delivers, as steps in order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total_weeks", "steps"],
+      "properties": {
+        "total_weeks": { "description": "Weeks from the start to running.", "type": "integer", "minimum": 1, "maximum": 52 },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "first_week", "last_week", "what_happens"],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "first_week": { "description": "0 means before the weeks are counted.", "type": "integer", "minimum": 0, "maximum": 52 },
+              "last_week": { "type": "integer", "minimum": 0, "maximum": 52 },
+              "what_happens": { "type": "string", "minLength": 1, "maxLength": 500 }
+            }
+          }
+        }
+      }
+    },
+    "service": {
+      "description": "How the delivered service works for the customer's own customers.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channels", "human", "runs_in"],
+      "properties": {
+        "channels": { "description": "How the customer's customers reach the service.", "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["email", "phone", "chat", "web"] } },
+        "human": { "description": "The part a person plays.", "type": "string", "minLength": 1, "maxLength": 500 },
+        "runs_in": { "description": "Where the service runs and who owns that place.", "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    },
+    "contact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phone", "email", "address"],
+      "properties": {
+        "phone": { "description": "In international form.", "type": "string", "pattern": "^\\+[1-9][0-9 ()-]{6,20}$" },
+        "email": { "type": "string", "format": "email" },
+        "address": { "type": "string", "minLength": 1, "maxLength": 300 }
+      }
+    },
+    "facts": {
+      "description": "Short statements a Service may repeat to anyone. Each stands on its own. A Service states nothing about the business that is not in this file.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "text"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 2000 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "description": "A short ID: lower-case words joined by hyphens.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "maxLength": 63
+    }
+  }
+}
