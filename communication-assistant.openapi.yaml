@@ -569,7 +569,7 @@ components:
         - 01a25e3f-64a0-7695-89b0-8299c2a2c8ff
 
     Id:
-      description: A short ID: lower-case words joined by hyphens.
+      description: "A short ID: lower-case words joined by hyphens."
       type: string
       pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'
       maxLength: 63

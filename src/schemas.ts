@@ -61,7 +61,9 @@ export function formatAjvErrors(errors: ErrorObject[] | null | undefined, prefix
 }
 
 export function greetingDisclosesAi(greeting: string): boolean {
-  return /\b(ai|a\.i\.|artificial intelligence)\b/i.test(greeting);
+  return /\b(?:i\s+am|i'm|this\s+is|you(?:'re|\s+are)\s+speaking\s+(?:with|to))\s+(?:an?\s+)?(?:ai|a\.i\.|artificial\s+intelligence)\b|\b(?:ai|a\.i\.|artificial\s+intelligence)\s+(?:receptionist|assistant|agent)\b/i.test(
+    greeting,
+  );
 }
 
 export function validateReceptionistTemplate(template: unknown): ReceptionistTemplate {

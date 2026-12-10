@@ -130,7 +130,7 @@ export function createGatewayStubApp() {
   app.get('/v1/templates/:template_guid', (req: Request, res: Response, next: NextFunction) => {
     try {
       const ownerGuid = extractOwnerGuidFromBearer(req.header('authorization'));
-      const guid = req.params.template_guid;
+      const guid = String(req.params.template_guid ?? '');
       if (!GUID_RE.test(guid)) {
         throw new AppProblemError('invalid-request', 'Invalid template_guid.', 400);
       }
@@ -218,7 +218,7 @@ export function createGatewayStubApp() {
   app.get('/v1/instances/:instance_guid', (req: Request, res: Response, next: NextFunction) => {
     try {
       const ownerGuid = extractOwnerGuidFromBearer(req.header('authorization'));
-      const guid = req.params.instance_guid;
+      const guid = String(req.params.instance_guid ?? '');
       if (!GUID_RE.test(guid)) {
         throw new AppProblemError('invalid-request', 'Invalid instance_guid.', 400);
       }

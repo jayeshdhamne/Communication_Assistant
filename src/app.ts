@@ -191,7 +191,7 @@ export function createApp(deps: {
   app.get('/v1/receptionists/:instance_guid', async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { ownerGuid } = await requireOwner(req);
-      const rec = await deps.service.getReceptionist(ownerGuid, req.params.instance_guid);
+      const rec = await deps.service.getReceptionist(ownerGuid, String(req.params.instance_guid ?? ''));
       res.json(rec);
     } catch (err) {
       next(err);
@@ -212,7 +212,7 @@ export function createApp(deps: {
       const result = await deps.service.proposeChange({
         ownerGuid,
         idempotencyKey,
-        instanceGuid: req.params.instance_guid,
+        instanceGuid: String(req.params.instance_guid ?? ''),
         field: body?.field as 'greeting' | 'knowledge',
         greeting: body?.greeting,
         knowledge: body?.knowledge,
@@ -244,7 +244,7 @@ export function createApp(deps: {
         ownerGuid,
         bearerToken,
         idempotencyKey,
-        changeGuid: req.params.change_guid,
+        changeGuid: String(req.params.change_guid ?? ''),
       });
       res.status(result.status).json(result.body);
     } catch (err) {
@@ -256,7 +256,7 @@ export function createApp(deps: {
   app.post('/v1/changes/:change_guid/reject', async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { ownerGuid } = await requireOwner(req);
-      const result = await deps.service.rejectChange(ownerGuid, req.params.change_guid);
+      const result = await deps.service.rejectChange(ownerGuid, String(req.params.change_guid ?? ''));
       res.json(result);
     } catch (err) {
       next(err);
@@ -272,7 +272,7 @@ export function createApp(deps: {
       const result = await deps.service.requestOutboundCall({
         ownerGuid,
         idempotencyKey,
-        instanceGuid: req.params.instance_guid,
+        instanceGuid: String(req.params.instance_guid ?? ''),
         testCallerId: String(body?.test_caller_id ?? ''),
         reason: String(body?.reason ?? ''),
       });
@@ -301,7 +301,7 @@ export function createApp(deps: {
       const result = await deps.service.approveOutboundCall({
         ownerGuid,
         idempotencyKey,
-        requestGuid: req.params.request_guid,
+        requestGuid: String(req.params.request_guid ?? ''),
       });
       res.status(result.status).json(result.body);
     } catch (err) {
@@ -327,7 +327,7 @@ export function createApp(deps: {
   app.get('/v1/calls/:call_guid', async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { ownerGuid } = await requireOwner(req);
-      const call = await deps.service.getCall(ownerGuid, req.params.call_guid);
+      const call = await deps.service.getCall(ownerGuid, String(req.params.call_guid ?? ''));
       res.json(call);
     } catch (err) {
       next(err);
