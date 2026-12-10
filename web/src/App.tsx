@@ -69,7 +69,7 @@ async function apiJson<T>(url: string, token: string, init?: RequestInit): Promi
   return data;
 }
 
-function WorkshopChat(props: { token: string; onAfterTurn: () => void }) {
+function WorkshopChat(props: { token: string; onAfterTurn: () => void; onError: (msg: string) => void }) {
   const adapter: ChatModelAdapter = useMemo(
     () => ({
       async run({ messages }) {
@@ -81,18 +81,26 @@ function WorkshopChat(props: { token: string; onAfterTurn: () => void }) {
             .join('\n'),
         }));
 
-        const data = await apiJson<{ reply: string }>('/api/chat', props.token, {
-          method: 'POST',
-          body: JSON.stringify({ messages: mapped }),
-        });
+        try {
+          const data = await apiJson<{ reply: string }>('/api/chat', props.token, {
+            method: 'POST',
+            body: JSON.stringify({ messages: mapped }),
+          });
 
-        props.onAfterTurn();
-        return {
-          content: [{ type: 'text', text: data.reply }],
-        };
+          props.onAfterTurn();
+          return {
+            content: [{ type: 'text', text: data.reply || '(empty response)' }],
+          };
+        } catch (err) {
+          const message = (err as Error).message || 'Chat request failed.';
+          props.onError(message);
+          return {
+            content: [{ type: 'text', text: `Error: ${message}` }],
+          };
+        }
       },
     }),
-    [props.token, props.onAfterTurn],
+    [props.token, props.onAfterTurn, props.onError],
   );
 
   const runtime = useLocalRuntime(adapter);
@@ -464,7 +472,7 @@ export default function App() {
 
           <div className="chat-panel">
             <div className="chat-header">Workshop Conversation (assistant-ui · LiteLLM standard)</div>
-            <WorkshopChat token={token} onAfterTurn={refreshAll} />
+            <WorkshopChat token={token} onAfterTurn={refreshAll} onError={setActionMsg} />
           </div>
         </div>
       )}
