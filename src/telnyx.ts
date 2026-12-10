@@ -140,7 +140,7 @@ export class HttpTelnyxClient implements TelnyxClient {
 
     const payload = {
       name: input.name,
-      model: process.env.TELNYX_ASSISTANT_MODEL || 'Qwen/Qwen3-235B-A22B',
+      model: process.env.TELNYX_ASSISTANT_MODEL || 'zai-org/GLM-5.3-Flash',
       instructions: buildAssistantInstructions(input.template),
       greeting: input.template.greeting,
       voice_settings: { voice },
