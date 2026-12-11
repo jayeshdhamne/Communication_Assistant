@@ -149,7 +149,7 @@ export class HttpTelnyxClient implements TelnyxClient {
     const langCode = input.template.language.split('-')[0] || 'en';
     const payload = {
       name: input.name,
-      model: process.env.TELNYX_ASSISTANT_MODEL || 'openai/gpt-4o-mini',
+      model: process.env.TELNYX_ASSISTANT_MODEL || 'zai-org/GLM-5.3-Flash',
       instructions: buildAssistantInstructions(input.template),
       greeting: input.template.greeting,
       voice_settings: { voice },
