@@ -53,7 +53,7 @@ interface TestCallerItem {
   phone_number: string;
 }
 
-const SESSION_IDLE_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+const SESSION_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1000;
 const ACTIVITY_STORAGE_KEY = 'sow4_last_activity_at';
 
 class ApiHttpError extends Error {
@@ -256,7 +256,7 @@ export default function App() {
     const touchActivity = () => {
       const last = Number(sessionStorage.getItem(ACTIVITY_STORAGE_KEY) || '0');
       if (last > 0 && Date.now() - last > SESSION_IDLE_TIMEOUT_MS) {
-        void expireSession('Session timed out after 2 hours of inactivity. Please sign in again.');
+        void expireSession('Session timed out after 8 hours of inactivity. Please sign in again.');
         return;
       }
       sessionStorage.setItem(ACTIVITY_STORAGE_KEY, String(Date.now()));
@@ -266,7 +266,7 @@ export default function App() {
     const interval = window.setInterval(() => {
       const last = Number(sessionStorage.getItem(ACTIVITY_STORAGE_KEY) || '0');
       if (last > 0 && Date.now() - last > SESSION_IDLE_TIMEOUT_MS) {
-        void expireSession('Session timed out after 2 hours of inactivity. Please sign in again.');
+        void expireSession('Session timed out after 8 hours of inactivity. Please sign in again.');
       }
     }, 30_000);
 
@@ -285,7 +285,7 @@ export default function App() {
     if (!token) return;
     const last = Number(sessionStorage.getItem(ACTIVITY_STORAGE_KEY) || '0');
     if (last > 0 && Date.now() - last > SESSION_IDLE_TIMEOUT_MS) {
-      await expireSession('Session timed out after 2 hours of inactivity. Please sign in again.');
+      await expireSession('Session timed out after 8 hours of inactivity. Please sign in again.');
       return;
     }
     try {
