@@ -937,13 +937,15 @@ export class CommunicationAssistantService {
   private async fetchNextOpenSlotsText(eventSlug: string, timezone: string): Promise<string> {
     try {
       const start = new Date();
-      const end = new Date(start.getTime() + 72 * 3600_000);
+      const end = new Date(start.getTime() + 120 * 3600_000);
       const url = `${this.config.calnodeUrl}/v1/event-types/${encodeURIComponent(eventSlug)}/slots?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`;
       const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
       if (!res.ok) return '';
       const data = (await res.json()) as { slots?: Array<{ start: string }> };
-      const slots = (data.slots ?? []).slice(0, 6);
-      if (slots.length === 0) return '';
+      const rawSlots = data.slots ?? [];
+      if (rawSlots.length === 0) return '';
+
+      const dayKeyFmt = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
       const fmt = new Intl.DateTimeFormat('en-US', {
         timeZone: timezone,
         weekday: 'short',
@@ -953,7 +955,19 @@ export class CommunicationAssistantService {
         minute: '2-digit',
         timeZoneName: 'short',
       });
-      return slots.map((s) => `${fmt.format(new Date(s.start))} [${s.start}]`).join('; ');
+
+      const perDayCount = new Map<string, number>();
+      const picked: Array<{ start: string }> = [];
+      for (const s of rawSlots) {
+        const dayKey = dayKeyFmt.format(new Date(s.start));
+        const count = perDayCount.get(dayKey) ?? 0;
+        if (count >= 2) continue;
+        perDayCount.set(dayKey, count + 1);
+        picked.push(s);
+        if (perDayCount.size >= 3 && picked.length >= 6) break;
+      }
+
+      return picked.map((s) => `${fmt.format(new Date(s.start))} [${s.start}]`).join('; ');
     } catch {
       return '';
     }

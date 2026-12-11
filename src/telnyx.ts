@@ -47,9 +47,15 @@ export function buildAssistantInstructions(template: ReceptionistTemplate): stri
     .map((item, idx) => `${idx + 1}. ${item.title}: ${item.text}`)
     .join('\n');
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const currentYear = new Date().getUTCFullYear();
+
   return [
     `You are "${template.name}", the AI telephone receptionist for business "${template.business}".`,
     `Language: ${template.language}.`,
+    'Voice & conversation style:',
+    '- Speak naturally in 1 to 2 short sentences per turn. Never read out numbered lists or bullet points.',
+    '- Wait patiently for the caller to finish speaking; never rush them.',
     'Strict rules:',
     '1. Always begin with your greeting, which states clearly that you are an AI.',
     '2. Answer questions strictly and only from the Business Knowledge below. Never invent facts, prices, or promises.',
@@ -57,7 +63,8 @@ export function buildAssistantInstructions(template: ReceptionistTemplate): stri
     '4. You may call only two tools: `book_consultation` and `transfer_call`. Never attempt any other action.',
     `5. Allowed transfer target IDs: ${template.transfer_to.join(', ') || 'none'}.`,
     `6. Calendar: provider=${template.calendar.provider}, event=${template.calendar.event}, timezone=${template.calendar.timezone}.`,
-    `7. Current date context: today is ${new Date().toISOString().slice(0, 10)} (current year is ${new Date().getUTCFullYear()}). Always use year ${new Date().getUTCFullYear()} or later when booking. Pass start_time as UTC ISO-8601 (e.g. ${new Date().getUTCFullYear()}-12-11T15:00:00Z). If book_consultation reports the requested time is unavailable or in the past, read the available open slots returned in its message and offer them to the caller.`,
+    '7. When booking a free consultation, ask one question at a time in order: (a) full name, (b) email address, (c) preferred weekday and time. Never re-ask a detail the caller already gave. Convert spoken "at" or "at the rate" to "@" and "dot" to ".", and confirm the email once clearly.',
+    `8. Current date context: today is ${todayIso} (current year is ${currentYear}). Always use year ${currentYear} or later when booking. Pass start_time as UTC ISO-8601 (e.g. ${currentYear}-12-11T15:00:00Z). If book_consultation reports the requested time is unavailable or in the past, read the open slots returned in its message and ask which slot works best.`,
     '',
     'Business Knowledge:',
     knowledgeLines,
@@ -139,15 +146,28 @@ export class HttpTelnyxClient implements TelnyxClient {
       },
     ];
 
+    const langCode = input.template.language.split('-')[0] || 'en';
     const payload = {
       name: input.name,
-      model: process.env.TELNYX_ASSISTANT_MODEL || 'zai-org/GLM-5.3-Flash',
+      model: process.env.TELNYX_ASSISTANT_MODEL || 'openai/gpt-4o-mini',
       instructions: buildAssistantInstructions(input.template),
       greeting: input.template.greeting,
       voice_settings: { voice },
-      transcription: { model: 'distil-whisper/distil-large-v2' },
+      transcription: {
+        model: 'distil-whisper/distil-large-v2',
+        language: langCode,
+      },
+      interruption_settings: {
+        enable: true,
+        disable_greeting_interruption: true,
+        start_speaking_plan: {
+          wait_seconds: 1.3,
+        },
+      },
       telephony_settings: {
         supports_unauthenticated_web_calls: false,
+        noise_suppression: 'krisp',
+        user_idle_reply_secs: 20,
         recording_settings: {
           enabled: false,
         },
