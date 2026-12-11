@@ -148,13 +148,19 @@ export class HttpTelnyxClient implements TelnyxClient {
       transcription: { model: 'distil-whisper/distil-large-v2' },
       telephony_settings: {
         supports_unauthenticated_web_calls: false,
-        record_calls: false,
+        recording_settings: {
+          enabled: false,
+        },
       },
       enabled_features: ['telephony'],
       tools,
     };
 
-    const res = await this.telnyxFetch<{ id?: string; data?: { id?: string } }>(
+    const res = await this.telnyxFetch<{
+      id?: string;
+      telephony_settings?: { recording_settings?: { enabled?: boolean } };
+      data?: { id?: string; telephony_settings?: { recording_settings?: { enabled?: boolean } } };
+    }>(
       input.apiKey,
       '/ai/assistants',
       'POST',
@@ -164,7 +170,19 @@ export class HttpTelnyxClient implements TelnyxClient {
     if (!assistantId) {
       throw new Error('Telnyx did not return an assistant ID.');
     }
-    return { assistantId, recordingOff: true };
+    let recordingEnabled =
+      res.telephony_settings?.recording_settings?.enabled ??
+      res.data?.telephony_settings?.recording_settings?.enabled;
+    if (recordingEnabled === undefined) {
+      const verified = await this.telnyxFetch<{
+        telephony_settings?: { recording_settings?: { enabled?: boolean } };
+        data?: { telephony_settings?: { recording_settings?: { enabled?: boolean } } };
+      }>(input.apiKey, `/ai/assistants/${assistantId}`, 'GET');
+      recordingEnabled =
+        verified.telephony_settings?.recording_settings?.enabled ??
+        verified.data?.telephony_settings?.recording_settings?.enabled;
+    }
+    return { assistantId, recordingOff: recordingEnabled === false };
   }
 
   async assignPhoneNumberToAssistant(input: AssignNumberInput): Promise<void> {

@@ -51,6 +51,7 @@ export function toPublicReceptionist(rec: StoredReceptionist): ReceptionistRecor
 
 export class CommunicationAssistantService {
   private readonly activeMinuteTimers = new Map<string, NodeJS.Timeout>();
+  private readonly inFlightApprovals = new Set<string>();
 
   constructor(
     private readonly config: AppConfig,
@@ -378,7 +379,12 @@ export class CommunicationAssistantService {
   }> {
     this.assertGuid(params.changeGuid, 'change_guid');
 
-    return this.runIdempotent(params.ownerGuid, `approve_change:${params.changeGuid}`, params.idempotencyKey, async () => {
+    if (this.inFlightApprovals.has(params.changeGuid)) {
+      throw new AppProblemError('rule-violation', 'Approval for this change is already in progress.', 409);
+    }
+    this.inFlightApprovals.add(params.changeGuid);
+    try {
+      return await this.runIdempotent(params.ownerGuid, `approve_change:${params.changeGuid}`, params.idempotencyKey, async () => {
       const change = await this.store.getChange(params.changeGuid);
       if (!change || change.owner_guid !== params.ownerGuid) {
         throw new AppProblemError('not-found', 'Change request not found.', 404);
@@ -443,16 +449,19 @@ export class CommunicationAssistantService {
         }),
       );
 
-      return {
-        status: 200,
-        body: {
-          change: updatedChange,
-          new_template_guid: newTemplateRecord.guid,
-          new_receptionist: created.body,
-        },
-        replayed: false,
-      };
-    });
+        return {
+          status: 200,
+          body: {
+            change: updatedChange,
+            new_template_guid: newTemplateRecord.guid,
+            new_receptionist: created.body,
+          },
+          replayed: false,
+        };
+      });
+    } finally {
+      this.inFlightApprovals.delete(params.changeGuid);
+    }
   }
 
   async rejectChange(ownerGuid: string, changeGuid: string): Promise<ChangeRecord> {
@@ -688,7 +697,9 @@ export class CommunicationAssistantService {
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.activeMinuteTimers.delete(callControlId);
-      void this.telnyx.hangupCall(apiKey, callControlId).catch(() => {});
+      void this.telnyx
+        .speakAndHangup(apiKey, callControlId, 'We have reached the maximum call length. Goodbye.')
+        .catch(() => {});
     }, ms);
     timer.unref();
     this.activeMinuteTimers.set(callControlId, timer);

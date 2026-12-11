@@ -184,6 +184,7 @@ export default function App() {
   const [calls, setCalls] = useState<CallItem[]>([]);
   const [actionMsg, setActionMsg] = useState<string>('');
   const [actionIsError, setActionIsError] = useState<boolean>(false);
+  const [busyGuid, setBusyGuid] = useState<string | null>(null);
 
   const expireSession = useCallback(
     async (reason = 'Session expired. Please sign in again.') => {
@@ -417,6 +418,8 @@ export default function App() {
   };
 
   const handleApproveChange = async (changeGuid: string) => {
+    if (busyGuid) return;
+    setBusyGuid(changeGuid);
     setActionMsg('');
     try {
       await apiJson(`/v1/changes/${changeGuid}/approve`, token, {
@@ -428,10 +431,14 @@ export default function App() {
       await refreshAll();
     } catch (err) {
       handleActionError(err);
+    } finally {
+      setBusyGuid(null);
     }
   };
 
   const handleRejectChange = async (changeGuid: string) => {
+    if (busyGuid) return;
+    setBusyGuid(changeGuid);
     setActionMsg('');
     try {
       await apiJson(`/v1/changes/${changeGuid}/reject`, token, { method: 'POST' });
@@ -440,10 +447,14 @@ export default function App() {
       await refreshAll();
     } catch (err) {
       handleActionError(err);
+    } finally {
+      setBusyGuid(null);
     }
   };
 
   const handleApproveOutbound = async (requestGuid: string) => {
+    if (busyGuid) return;
+    setBusyGuid(requestGuid);
     setActionMsg('');
     try {
       const res = await apiJson<{ call_guid: string }>(`/v1/outbound-calls/${requestGuid}/approve`, token, {
@@ -455,6 +466,8 @@ export default function App() {
       await refreshAll();
     } catch (err) {
       handleActionError(err);
+    } finally {
+      setBusyGuid(null);
     }
   };
 
@@ -561,8 +574,12 @@ export default function App() {
                   <strong>Change ({c.field})</strong><br />
                   {c.greeting ? <div>Greeting: {c.greeting}</div> : <div>Knowledge update</div>}
                   <div className="row" style={{ marginTop: 8 }}>
-                    <button className="ok" onClick={() => handleApproveChange(c.change_guid)}>Approve</button>
-                    <button className="danger" onClick={() => handleRejectChange(c.change_guid)}>Reject</button>
+                    <button className="ok" disabled={busyGuid !== null} onClick={() => handleApproveChange(c.change_guid)}>
+                      {busyGuid === c.change_guid ? 'Approving...' : 'Approve'}
+                    </button>
+                    <button className="danger" disabled={busyGuid !== null} onClick={() => handleRejectChange(c.change_guid)}>
+                      Reject
+                    </button>
                   </div>
                 </div>
               ))}
@@ -572,7 +589,9 @@ export default function App() {
                   Reason: {r.reason}<br />
                   <span className="mono">Caller: {r.test_caller_id}</span>
                   <div className="row" style={{ marginTop: 8 }}>
-                    <button className="ok" onClick={() => handleApproveOutbound(r.request_guid)}>Approve Outbound Call</button>
+                    <button className="ok" disabled={busyGuid !== null} onClick={() => handleApproveOutbound(r.request_guid)}>
+                      {busyGuid === r.request_guid ? 'Placing...' : 'Approve Outbound Call'}
+                    </button>
                   </div>
                 </div>
               ))}
