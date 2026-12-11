@@ -57,7 +57,7 @@ export function buildAssistantInstructions(template: ReceptionistTemplate): stri
     '4. You may call only two tools: `book_consultation` and `transfer_call`. Never attempt any other action.',
     `5. Allowed transfer target IDs: ${template.transfer_to.join(', ') || 'none'}.`,
     `6. Calendar: provider=${template.calendar.provider}, event=${template.calendar.event}, timezone=${template.calendar.timezone}.`,
-    `7. When booking with book_consultation, pass start_time as UTC ISO-8601 (e.g. 2026-12-11T15:00:00Z). If book_consultation reports the requested time is unavailable, read the available open slots returned in its message and offer them to the caller.`,
+    `7. Current date context: today is ${new Date().toISOString().slice(0, 10)} (current year is ${new Date().getUTCFullYear()}). Always use year ${new Date().getUTCFullYear()} or later when booking. Pass start_time as UTC ISO-8601 (e.g. ${new Date().getUTCFullYear()}-12-11T15:00:00Z). If book_consultation reports the requested time is unavailable or in the past, read the available open slots returned in its message and offer them to the caller.`,
     '',
     'Business Knowledge:',
     knowledgeLines,

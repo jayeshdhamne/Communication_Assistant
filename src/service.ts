@@ -968,6 +968,30 @@ export class CommunicationAssistantService {
     const eventSlug = rec.template_json.calendar.event;
     const timezone = rec.template_json.calendar.timezone;
 
+    const requestedMs = Date.parse(params.startTime);
+    if (!Number.isNaN(requestedMs) && requestedMs < Date.now() - 60_000) {
+      await this.events.emit(
+        buildEvent({
+          name: 'booking.made',
+          outcome: 'failed',
+          template_guid: rec.template_guid,
+          instance_guid: rec.instance_guid,
+          data: { call_guid: ctx.callGuid },
+        }),
+      );
+      const openSlots = await this.fetchNextOpenSlotsText(eventSlug, timezone);
+      return {
+        status: 'failed',
+        booking_id: null,
+        event: eventSlug,
+        timezone,
+        start_time: params.startTime,
+        message: openSlots
+          ? `Requested time ${params.startTime} is in the past (current UTC time is ${new Date().toISOString()}). Available open slots: ${openSlots}`
+          : `Requested time ${params.startTime} is in the past (current UTC time is ${new Date().toISOString()}).`,
+      };
+    }
+
     try {
       const res = await fetch(this.config.n8nBookingWebhookUrl, {
         method: 'POST',
