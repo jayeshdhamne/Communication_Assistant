@@ -53,6 +53,18 @@ interface TestCallerItem {
   phone_number: string;
 }
 
+const SESSION_IDLE_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+const ACTIVITY_STORAGE_KEY = 'sow4_last_activity_at';
+
+class ApiHttpError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 async function apiJson<T>(url: string, token: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
@@ -64,12 +76,12 @@ async function apiJson<T>(url: string, token: string, init?: RequestInit): Promi
   });
   const data = (await res.json().catch(() => ({}))) as T & { title?: string; type?: string };
   if (!res.ok) {
-    throw new Error(data?.title ? `${data.type}: ${data.title}` : `HTTP ${res.status}`);
+    throw new ApiHttpError(res.status, data?.title ? `${data.type}: ${data.title}` : `HTTP ${res.status}`);
   }
   return data;
 }
 
-function WorkshopChat(props: { token: string; onAfterTurn: () => void; onError: (msg: string) => void }) {
+function WorkshopChat(props: { token: string; onAfterTurn: () => void; onError: (msg: string) => void; onUnauthorized: () => void }) {
   const adapter: ChatModelAdapter = useMemo(
     () => ({
       async run({ messages }) {
@@ -92,6 +104,9 @@ function WorkshopChat(props: { token: string; onAfterTurn: () => void; onError: 
             content: [{ type: 'text', text: data.reply || '(empty response)' }],
           };
         } catch (err) {
+          if (err instanceof ApiHttpError && err.status === 401) {
+            props.onUnauthorized();
+          }
           const message = (err as Error).message || 'Chat request failed.';
           props.onError(message);
           return {
@@ -100,7 +115,7 @@ function WorkshopChat(props: { token: string; onAfterTurn: () => void; onError: 
         }
       },
     }),
-    [props.token, props.onAfterTurn, props.onError],
+    [props.token, props.onAfterTurn, props.onError, props.onUnauthorized],
   );
 
   const runtime = useLocalRuntime(adapter);
@@ -168,27 +183,111 @@ export default function App() {
   const [outboundRequests, setOutboundRequests] = useState<OutboundItem[]>([]);
   const [calls, setCalls] = useState<CallItem[]>([]);
   const [actionMsg, setActionMsg] = useState<string>('');
+  const [actionIsError, setActionIsError] = useState<boolean>(false);
+
+  const expireSession = useCallback(
+    async (reason = 'Session expired. Please sign in again.') => {
+      sessionStorage.removeItem(ACTIVITY_STORAGE_KEY);
+      if (supabase) {
+        await supabase.auth.signOut().catch(() => {});
+      }
+      setToken('');
+      setOwnerEmail('');
+      setAuthError(reason);
+    },
+    [supabase],
+  );
 
   useEffect(() => {
+    let active = true;
+    let subscription: { unsubscribe: () => void } | null = null;
+
     void fetch('/v1/config/public')
       .then((r) => r.json())
       .then((cfg: { supabase_url?: string; supabase_anon_key?: string }) => {
-        if (cfg.supabase_url && cfg.supabase_anon_key) {
-          const client = createClient(cfg.supabase_url, cfg.supabase_anon_key);
-          setSupabase(client);
-          void client.auth.getSession().then(({ data }) => {
-            if (data.session) {
-              setToken(data.session.access_token);
-              setOwnerEmail(data.session.user.email ?? '');
-            }
-          });
-        }
+        if (!active || !cfg.supabase_url || !cfg.supabase_anon_key) return;
+        const client = createClient(cfg.supabase_url, cfg.supabase_anon_key, {
+          auth: {
+            storage: window.sessionStorage,
+            persistSession: true,
+            autoRefreshToken: true,
+          },
+        });
+        setSupabase(client);
+
+        const lastActivity = Number(sessionStorage.getItem(ACTIVITY_STORAGE_KEY) || '0');
+        const isTimedOut = lastActivity > 0 && Date.now() - lastActivity > SESSION_IDLE_TIMEOUT_MS;
+
+        void client.auth.getSession().then(async ({ data }) => {
+          if (!active) return;
+          if (data.session && !isTimedOut) {
+            sessionStorage.setItem(ACTIVITY_STORAGE_KEY, String(Date.now()));
+            setToken(data.session.access_token);
+            setOwnerEmail(data.session.user.email ?? '');
+          } else if (data.session && isTimedOut) {
+            await client.auth.signOut().catch(() => {});
+            sessionStorage.removeItem(ACTIVITY_STORAGE_KEY);
+            setAuthError('Session timed out after inactivity. Please sign in again.');
+          }
+        });
+
+        const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
+          if (!active) return;
+          if (session) {
+            setToken(session.access_token);
+            setOwnerEmail(session.user.email ?? '');
+          } else {
+            setToken('');
+            setOwnerEmail('');
+          }
+        });
+        subscription = listener.subscription;
       })
       .catch(() => {});
+
+    return () => {
+      active = false;
+      subscription?.unsubscribe();
+    };
   }, []);
 
-  const refreshAll = useCallback(async () => {
+  useEffect(() => {
     if (!token) return;
+    const touchActivity = () => {
+      const last = Number(sessionStorage.getItem(ACTIVITY_STORAGE_KEY) || '0');
+      if (last > 0 && Date.now() - last > SESSION_IDLE_TIMEOUT_MS) {
+        void expireSession('Session timed out after 2 hours of inactivity. Please sign in again.');
+        return;
+      }
+      sessionStorage.setItem(ACTIVITY_STORAGE_KEY, String(Date.now()));
+    };
+
+    touchActivity();
+    const interval = window.setInterval(() => {
+      const last = Number(sessionStorage.getItem(ACTIVITY_STORAGE_KEY) || '0');
+      if (last > 0 && Date.now() - last > SESSION_IDLE_TIMEOUT_MS) {
+        void expireSession('Session timed out after 2 hours of inactivity. Please sign in again.');
+      }
+    }, 30_000);
+
+    window.addEventListener('click', touchActivity);
+    window.addEventListener('keydown', touchActivity);
+    window.addEventListener('focus', touchActivity);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('click', touchActivity);
+      window.removeEventListener('keydown', touchActivity);
+      window.removeEventListener('focus', touchActivity);
+    };
+  }, [token, expireSession]);
+
+  const refreshAll = useCallback(async (manual = false) => {
+    if (!token) return;
+    const last = Number(sessionStorage.getItem(ACTIVITY_STORAGE_KEY) || '0');
+    if (last > 0 && Date.now() - last > SESSION_IDLE_TIMEOUT_MS) {
+      await expireSession('Session timed out after 2 hours of inactivity. Please sign in again.');
+      return;
+    }
     try {
       const [recRes, chgRes, outRes, callRes, tcRes] = await Promise.all([
         apiJson<{ receptionists: Receptionist[] }>('/v1/receptionists', token),
@@ -202,10 +301,19 @@ export default function App() {
       setOutboundRequests(outRes.requests);
       setCalls(callRes.calls);
       setTestCallers(tcRes.test_callers);
+      if (manual) {
+        setActionIsError(false);
+        setActionMsg(`Refreshed at ${new Date().toLocaleTimeString()}`);
+      }
     } catch (err) {
+      if (err instanceof ApiHttpError && err.status === 401) {
+        await expireSession('Session expired. Please sign in again.');
+        return;
+      }
+      setActionIsError(true);
       setActionMsg((err as Error).message);
     }
-  }, [token]);
+  }, [token, expireSession]);
 
   useEffect(() => {
     void refreshAll();
@@ -226,15 +334,29 @@ export default function App() {
       setAuthError(error?.message ?? 'Sign-in failed.');
       return;
     }
+    sessionStorage.setItem(ACTIVITY_STORAGE_KEY, String(Date.now()));
     setToken(data.session.access_token);
     setOwnerEmail(data.session.user.email ?? '');
   };
 
   const handleSignOut = async () => {
+    sessionStorage.removeItem(ACTIVITY_STORAGE_KEY);
     if (supabase) await supabase.auth.signOut();
     setToken('');
     setOwnerEmail('');
   };
+
+  const handleActionError = useCallback(
+    (err: unknown) => {
+      if (err instanceof ApiHttpError && err.status === 401) {
+        void expireSession('Session expired. Please sign in again.');
+        return;
+      }
+      setActionIsError(true);
+      setActionMsg((err as Error).message);
+    },
+    [expireSession],
+  );
 
   const handleConnectTelnyx = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -251,6 +373,10 @@ export default function App() {
       setTelnyxKey('');
       setTelnyxMsg(`Telnyx connected at ${res.updated_at}`);
     } catch (err) {
+      if (err instanceof ApiHttpError && err.status === 401) {
+        void expireSession('Session expired. Please sign in again.');
+        return;
+      }
       setTelnyxMsg((err as Error).message);
     }
   };
@@ -270,7 +396,7 @@ export default function App() {
       setCallerPhone('');
       await refreshAll();
     } catch (err) {
-      setActionMsg((err as Error).message);
+      handleActionError(err);
     }
   };
 
@@ -283,9 +409,10 @@ export default function App() {
         body: JSON.stringify({ template: parsed }),
       });
       setRegisteredTemplateGuid(rec.guid);
+      setActionIsError(false);
       setActionMsg(`Template registered: ${rec.guid}`);
     } catch (err) {
-      setActionMsg((err as Error).message);
+      handleActionError(err);
     }
   };
 
@@ -296,10 +423,11 @@ export default function App() {
         method: 'POST',
         headers: { 'Idempotency-Key': crypto.randomUUID() },
       });
+      setActionIsError(false);
       setActionMsg(`Change ${changeGuid} approved and live.`);
       await refreshAll();
     } catch (err) {
-      setActionMsg((err as Error).message);
+      handleActionError(err);
     }
   };
 
@@ -307,10 +435,11 @@ export default function App() {
     setActionMsg('');
     try {
       await apiJson(`/v1/changes/${changeGuid}/reject`, token, { method: 'POST' });
+      setActionIsError(false);
       setActionMsg(`Change ${changeGuid} rejected.`);
       await refreshAll();
     } catch (err) {
-      setActionMsg((err as Error).message);
+      handleActionError(err);
     }
   };
 
@@ -321,10 +450,11 @@ export default function App() {
         method: 'POST',
         headers: { 'Idempotency-Key': crypto.randomUUID() },
       });
+      setActionIsError(false);
       setActionMsg(`Outbound call placed: ${res.call_guid}`);
       await refreshAll();
     } catch (err) {
-      setActionMsg((err as Error).message);
+      handleActionError(err);
     }
   };
 
@@ -335,7 +465,7 @@ export default function App() {
         {token ? (
           <div className="row">
             <span className="mono">{ownerEmail}</span>
-            <button className="secondary" onClick={refreshAll}>Refresh</button>
+            <button className="secondary" onClick={() => void refreshAll(true)}>Refresh</button>
             <button className="secondary" onClick={handleSignOut}>Sign out</button>
           </div>
         ) : null}
@@ -360,7 +490,7 @@ export default function App() {
       ) : (
         <div className="layout">
           <div className="sidebar">
-            {actionMsg ? <div className="card status-ok">{actionMsg}</div> : null}
+            {actionMsg ? <div className={`card ${actionIsError ? 'status-err' : 'status-ok'}`}>{actionMsg}</div> : null}
 
             <div className="card">
               <h2>1. Connect Telnyx (Owner Form)</h2>
@@ -472,7 +602,15 @@ export default function App() {
 
           <div className="chat-panel">
             <div className="chat-header">Workshop Conversation (assistant-ui · LiteLLM standard)</div>
-            <WorkshopChat token={token} onAfterTurn={refreshAll} onError={setActionMsg} />
+            <WorkshopChat
+              token={token}
+              onAfterTurn={() => void refreshAll(false)}
+              onError={(msg) => {
+                setActionIsError(true);
+                setActionMsg(msg);
+              }}
+              onUnauthorized={() => void expireSession('Session expired. Please sign in again.')}
+            />
           </div>
         </div>
       )}
