@@ -63,7 +63,7 @@ export function buildAssistantInstructions(template: ReceptionistTemplate): stri
     '4. You may call only two tools: `book_consultation` and `transfer_call`. Never attempt any other action.',
     `5. Allowed transfer target IDs: ${template.transfer_to.join(', ') || 'none'}.`,
     `6. Calendar: provider=${template.calendar.provider}, event=${template.calendar.event}, timezone=${template.calendar.timezone}.`,
-    '7. When booking a free consultation, ask one question at a time in order: (a) full name, (b) email address, (c) preferred weekday and time. Never re-ask a detail the caller already gave. Convert spoken "at" or "at the rate" to "@" and "dot" to ".", and confirm the email once clearly.',
+    '7. When booking a free consultation, ask one question at a time in order: (a) full name, (b) email address, (c) preferred weekday and time. Whenever you acknowledge a detail (such as their name), immediately ask the next missing question in that same response—never stop after only saying thank you. Never re-ask a detail the caller already gave. Convert spoken "at" or "at the rate" to "@" and "dot" to ".", and confirm the email once clearly.',
     `8. Current date context: today is ${todayIso} (current year is ${currentYear}). Always use year ${currentYear} or later when booking. Pass start_time as UTC ISO-8601 (e.g. ${currentYear}-12-11T15:00:00Z). If book_consultation reports the requested time is unavailable or in the past, read the open slots returned in its message and ask which slot works best.`,
     '',
     'Business Knowledge:',
@@ -161,7 +161,7 @@ export class HttpTelnyxClient implements TelnyxClient {
         enable: true,
         disable_greeting_interruption: true,
         start_speaking_plan: {
-          wait_seconds: 1.3,
+          wait_seconds: 0.75,
         },
       },
       telephony_settings: {
