@@ -39,7 +39,7 @@ export interface TelnyxClient {
 }
 
 const VOICE_MAP: Record<string, string> = {
-  standard: 'Telnyx.KokoroTTS.af_heart',
+  standard: 'Telnyx.Ultra.f786b574-daa5-4673-aa0c-cbe3e8534c02',
 };
 
 export function buildAssistantInstructions(template: ReceptionistTemplate): string {
@@ -152,27 +152,42 @@ export class HttpTelnyxClient implements TelnyxClient {
       model: process.env.TELNYX_ASSISTANT_MODEL || 'zai-org/GLM-5.3-Flash',
       instructions: buildAssistantInstructions(input.template),
       greeting: input.template.greeting,
-      voice_settings: { voice },
+      voice_settings: {
+        voice,
+        voice_speed: 0.85,
+        similarity_boost: 0.5,
+        style: 0.0,
+        use_speaker_boost: true,
+        ...(langCode === 'en' ? { language_boost: 'English' } : {}),
+        expressive_mode: true,
+      },
       transcription: {
-        model: 'deepgram/nova-3',
+        model: 'deepgram/flux',
         language: langCode,
+        settings: {
+          eot_threshold: 0.8,
+          eot_timeout_ms: 5000,
+          eager_eot_threshold: 0.8,
+        },
       },
       interruption_settings: {
         enable: true,
-        disable_greeting_interruption: true,
+        disable_greeting_interruption: false,
         start_speaking_plan: {
-          wait_seconds: 1.0,
+          wait_seconds: 0.1,
           transcription_endpointing_plan: {
-            on_punctuation_seconds: 0.35,
-            on_no_punctuation_seconds: 1.4,
-            on_number_seconds: 0.8,
+            on_punctuation_seconds: 0.1,
+            on_no_punctuation_seconds: 0.1,
+            on_number_seconds: 0.1,
           },
         },
+        interrupt_prediction_threshold: 0.55,
       },
       telephony_settings: {
         supports_unauthenticated_web_calls: false,
-        noise_suppression: 'krisp',
-        user_idle_reply_secs: 20,
+        noise_suppression: 'disabled',
+        user_idle_timeout_secs: 30,
+        user_idle_reply_secs: 10,
         recording_settings: {
           enabled: false,
         },
