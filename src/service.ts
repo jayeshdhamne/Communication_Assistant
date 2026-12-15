@@ -934,40 +934,121 @@ export class CommunicationAssistantService {
     return { instanceGuid, callGuid };
   }
 
-  private async fetchNextOpenSlotsText(eventSlug: string, timezone: string): Promise<string> {
+  private async fetchCalnodeSlotsRange(eventSlug: string, start: Date, end: Date): Promise<Array<{ start: string }>> {
+    const url = `${this.config.calnodeUrl}/v1/event-types/${encodeURIComponent(eventSlug)}/slots?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { slots?: Array<{ start: string }> };
+    return data.slots ?? [];
+  }
+
+  private async fetchNextOpenSlotsText(
+    eventSlug: string,
+    timezone: string,
+    requestedStartTime?: string,
+  ): Promise<string> {
     try {
-      const start = new Date();
-      const end = new Date(start.getTime() + 120 * 3600_000);
-      const url = `${this.config.calnodeUrl}/v1/event-types/${encodeURIComponent(eventSlug)}/slots?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
-      if (!res.ok) return '';
-      const data = (await res.json()) as { slots?: Array<{ start: string }> };
-      const rawSlots = data.slots ?? [];
+      const now = new Date();
+      // Cover remaining days of the current week plus all of next week (up to Sunday end of next week in timezone).
+      const weekdayShort = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short' }).format(now);
+      const weekdayMap: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
+      const dayOfWeek = weekdayMap[weekdayShort] ?? 1;
+      const daysUntilEndOfNextWeek = 7 - dayOfWeek + 8; // includes timezone offset buffer through end of next week
+
+      const week1End = new Date(now.getTime() + 7 * 24 * 3600_000);
+      const week2End = new Date(now.getTime() + daysUntilEndOfNextWeek * 24 * 3600_000);
+
+      const dayKeyFmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: timezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      const todayKey = dayKeyFmt.format(now);
+      const [ty, tm, td] = todayKey.split('-').map(Number);
+      const endOfNextWeekKey = new Date(Date.UTC(ty, tm - 1, td + (7 - dayOfWeek + 7))).toISOString().slice(0, 10);
+
+      const rangeQueries: Array<Promise<Array<{ start: string }>>> = [
+        this.fetchCalnodeSlotsRange(eventSlug, now, week1End),
+        this.fetchCalnodeSlotsRange(eventSlug, week1End, week2End),
+      ];
+
+      const reqDate = requestedStartTime ? new Date(requestedStartTime) : null;
+      const hasValidFutureReq = Boolean(reqDate && !Number.isNaN(reqDate.getTime()) && reqDate.getTime() >= now.getTime() - 24 * 3600_000);
+      const requestedDayKey = hasValidFutureReq && reqDate ? dayKeyFmt.format(reqDate) : null;
+
+      if (hasValidFutureReq && reqDate && reqDate.getTime() > week2End.getTime()) {
+        const reqWinStart = new Date(Math.max(now.getTime(), reqDate.getTime() - 24 * 3600_000));
+        const reqWinEnd = new Date(reqDate.getTime() + 36 * 3600_000);
+        rangeQueries.push(this.fetchCalnodeSlotsRange(eventSlug, reqWinStart, reqWinEnd));
+      }
+
+      const settled = await Promise.allSettled(rangeQueries);
+      const seen = new Set<string>();
+      const rawSlots: Array<{ start: string }> = [];
+      for (const r of settled) {
+        if (r.status !== 'fulfilled') continue;
+        for (const s of r.value) {
+          if (s.start && !seen.has(s.start)) {
+            seen.add(s.start);
+            rawSlots.push(s);
+          }
+        }
+      }
+      rawSlots.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
       if (rawSlots.length === 0) return '';
 
-      const dayKeyFmt = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
-      const fmt = new Intl.DateTimeFormat('en-US', {
+      const dayLabelFmt = new Intl.DateTimeFormat('en-US', {
         timeZone: timezone,
         weekday: 'short',
         month: 'short',
         day: 'numeric',
+      });
+      const timeFmt = new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
         hour: 'numeric',
         minute: '2-digit',
         timeZoneName: 'short',
       });
 
-      const perDayCount = new Map<string, number>();
-      const picked: Array<{ start: string }> = [];
+      const byDay = new Map<string, { label: string; slots: Array<{ start: string; timeText: string }> }>();
       for (const s of rawSlots) {
-        const dayKey = dayKeyFmt.format(new Date(s.start));
-        const count = perDayCount.get(dayKey) ?? 0;
-        if (count >= 2) continue;
-        perDayCount.set(dayKey, count + 1);
-        picked.push(s);
-        if (perDayCount.size >= 3 && picked.length >= 6) break;
+        const dt = new Date(s.start);
+        const dayKey = dayKeyFmt.format(dt);
+        let entry = byDay.get(dayKey);
+        if (!entry) {
+          entry = { label: dayLabelFmt.format(dt), slots: [] };
+          byDay.set(dayKey, entry);
+        }
+        entry.slots.push({ start: s.start, timeText: timeFmt.format(dt) });
       }
 
-      return picked.map((s) => `${fmt.format(new Date(s.start))} [${s.start}]`).join('; ');
+      const parts: string[] = [];
+      if (requestedDayKey && byDay.has(requestedDayKey)) {
+        const reqEntry = byDay.get(requestedDayKey)!;
+        const reqTimes = reqEntry.slots.slice(0, 8).map((s) => `${s.timeText} [${s.start}]`).join(', ');
+        parts.push(`Open slots on requested date ${reqEntry.label}: ${reqTimes}`);
+      }
+
+      const daySummaries: string[] = [];
+      for (const [dayKey, entry] of byDay) {
+        if (dayKey > endOfNextWeekKey || entry.slots.length === 0) continue;
+        const first = entry.slots[0];
+        const last = entry.slots[entry.slots.length - 1];
+        const mid = entry.slots[Math.floor(entry.slots.length / 2)];
+        if (entry.slots.length === 1) {
+          daySummaries.push(`${entry.label}: ${first.timeText} [${first.start}]`);
+        } else {
+          daySummaries.push(
+            `${entry.label}: ${first.timeText} to ${last.timeText} (${entry.slots.length} open slots, e.g. ${first.timeText} [${first.start}], ${mid.timeText} [${mid.start}])`,
+          );
+        }
+      }
+
+      if (daySummaries.length > 0) {
+        parts.push(`Current & next week availability (${timezone}): ${daySummaries.join('; ')}`);
+      }
+      return parts.join('. ');
     } catch {
       return '';
     }
@@ -1004,7 +1085,7 @@ export class CommunicationAssistantService {
           data: { call_guid: ctx.callGuid },
         }),
       );
-      const openSlots = await this.fetchNextOpenSlotsText(eventSlug, timezone);
+      const openSlots = await this.fetchNextOpenSlotsText(eventSlug, timezone, params.startTime);
       return {
         status: 'failed',
         booking_id: null,
@@ -1046,7 +1127,7 @@ export class CommunicationAssistantService {
             data: { call_guid: ctx.callGuid },
           }),
         );
-        const openSlots = await this.fetchNextOpenSlotsText(eventSlug, timezone);
+        const openSlots = await this.fetchNextOpenSlotsText(eventSlug, timezone, params.startTime);
         const baseMsg = body.error ?? `Booking webhook failed (${res.status}).`;
         return {
           status: 'failed',

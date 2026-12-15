@@ -64,7 +64,7 @@ export function buildAssistantInstructions(template: ReceptionistTemplate): stri
     `5. Allowed transfer target IDs: ${template.transfer_to.join(', ') || 'none'}.`,
     `6. Calendar: provider=${template.calendar.provider}, event=${template.calendar.event}, timezone=${template.calendar.timezone}.`,
     '7. When booking a free consultation, ask one question at a time in order: (a) full name, (b) email address, (c) preferred weekday and time. Whenever you acknowledge a detail (such as their name), immediately ask the next missing question in that same response—never stop after only saying thank you. Never re-ask a detail the caller already gave. Convert spoken "at" or "at the rate" to "@" and "dot" to ".", and confirm the email once clearly.',
-    `8. Current date context: today is ${todayIso} (current year is ${currentYear}). Always use year ${currentYear} or later when booking. Pass start_time as UTC ISO-8601 (e.g. ${currentYear}-12-11T15:00:00Z). If book_consultation reports the requested time is unavailable or in the past, read the open slots returned in its message and ask which slot works best.`,
+    `8. Current date context: today is ${todayIso} (current year is ${currentYear}). Always use year ${currentYear} or later when booking. Pass start_time as UTC ISO-8601 (e.g. ${currentYear}-12-11T15:00:00Z). If book_consultation reports the requested time is unavailable or in the past, briefly summarize the available days and hours from its message (covering this week and next week, or the requested date) in 1 to 2 natural sentences without reading long timestamp lists, and ask which day and time works best.`,
     '',
     'Business Knowledge:',
     knowledgeLines,
@@ -154,14 +154,19 @@ export class HttpTelnyxClient implements TelnyxClient {
       greeting: input.template.greeting,
       voice_settings: { voice },
       transcription: {
-        model: 'distil-whisper/distil-large-v2',
+        model: 'deepgram/nova-3',
         language: langCode,
       },
       interruption_settings: {
         enable: true,
         disable_greeting_interruption: true,
         start_speaking_plan: {
-          wait_seconds: 0.75,
+          wait_seconds: 1.0,
+          transcription_endpointing_plan: {
+            on_punctuation_seconds: 0.35,
+            on_no_punctuation_seconds: 1.4,
+            on_number_seconds: 0.8,
+          },
         },
       },
       telephony_settings: {
